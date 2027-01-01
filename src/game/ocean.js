@@ -1,15 +1,17 @@
-// Custom GLSL Gerstner Wave Ocean Shader + matching CPU wave sampler
-// so vessels physically heave, pitch, and roll on the real waves.
+// Photographic Gerstner Wave Ocean Shader with 4-Octave Scrolling Micro-Wave Normals,
+// Deep Sapphire-to-Turquoise Subsurface Scattering, Schlick Fresnel Sky Reflection,
+// Crisp Dual-Lobe Sun Glitter, and Lacy Wind-Streaked Whitecap Foam.
 
 import * as THREE from 'three';
+import { getSunDirectionFromPreset } from '../data/vessels.js';
 
-// 5 multi-directional Gerstner wave components: [dirX, dirZ, steepness, wavelength, speed]
+// 5 multi-directional open-ocean Gerstner swells: [dirX, dirZ, steepness, wavelength, speed]
 export const WAVE_DEFS = [
-  [0.86, 0.51, 0.19, 44.0, 1.05],
-  [0.32, 0.95, 0.16, 29.0, 1.25],
-  [-0.72, 0.69, 0.14, 19.0, 1.45],
-  [0.95, -0.31, 0.11, 13.0, 1.70],
-  [-0.41, -0.91, 0.08, 8.5, 2.05]
+  [0.84, 0.54, 0.14, 58.0, 1.05],
+  [0.28, 0.96, 0.12, 37.0, 1.22],
+  [-0.74, 0.67, 0.10, 23.0, 1.42],
+  [0.93, -0.36, 0.08, 15.0, 1.65],
+  [-0.38, -0.92, 0.06, 9.5, 1.95]
 ];
 
 export function sampleWave(x, z, time, waveScale = 1.0) {
@@ -32,7 +34,6 @@ export function sampleWave(x, z, time, waveScale = 1.0) {
     dYdZ += slope * dz;
   }
 
-  // Approximate surface normal
   const nx = -dYdX;
   const ny = 1.0;
   const nz = -dYdZ;
@@ -48,19 +49,11 @@ export function sampleWave(x, z, time, waveScale = 1.0) {
 const VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uWaveScale;
-  uniform vec2 uOriginOffset;
 
   varying vec3 vWorldPos;
   varying vec3 vNormal;
   varying float vFoam;
   varying float vCrest;
-
-  struct WaveResult {
-    vec3 disp;
-    vec3 tangent;
-    vec3 binormal;
-    float foam;
-  };
 
   void addGerstner(
     vec2 pos, vec2 dir, float steepness, float wavelength, float speedMult,
@@ -101,11 +94,11 @@ const VERTEX_SHADER = /* glsl */ `
     vec3 binormal = vec3(0.0, 0.0, 1.0);
     float foam = 0.0;
 
-    addGerstner(xz, vec2(0.86, 0.51), 0.19, 44.0, 1.05, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(0.32, 0.95), 0.16, 29.0, 1.25, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(-0.72, 0.69), 0.14, 19.0, 1.45, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(0.95, -0.31), 0.11, 13.0, 1.70, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(-0.41, -0.91), 0.08, 8.5, 2.05, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(0.84, 0.54), 0.14, 58.0, 1.05, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(0.28, 0.96), 0.12, 37.0, 1.22, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(-0.74, 0.67), 0.10, 23.0, 1.42, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(0.93, -0.36), 0.08, 15.0, 1.65, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(-0.38, -0.92), 0.06, 9.5, 1.95, disp, tangent, binormal, foam);
 
     vec3 displacedWorld = baseWorld + disp;
     vWorldPos = displacedWorld;
@@ -121,21 +114,22 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
-  uniform vec3 uSkyColor;
+  uniform vec3 uSkyTop;
+  uniform vec3 uSkyHorizon;
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform vec3 uDeepColor;
   uniform vec3 uShallowColor;
-  uniform float uSpecPower;
 
   varying vec3 vWorldPos;
   varying vec3 vNormal;
   varying float vFoam;
   varying float vCrest;
 
-  // Lightweight procedural detail normal + foam noise
   float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
   }
 
   float noise(vec2 p) {
@@ -149,50 +143,74 @@ const FRAGMENT_SHADER = /* glsl */ `
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
 
+  // 4-octave smooth scrolling capillary wave height (silky real-ocean micro-ripples, zero sandy grain)
+  float microWaveHeight(vec2 p, float t) {
+    float h = 0.0;
+    h += noise(p * 0.28 + vec2(t * 0.42, t * 0.25)) * 0.48;
+    h += noise(p * 0.68 - vec2(t * 0.36, -t * 0.48)) * 0.28;
+    h += noise(p * 1.45 + vec2(-t * 0.58, t * 0.52)) * 0.15;
+    h += sin(dot(p, vec2(2.1, 1.4)) - t * 2.4) * 0.045 + sin(dot(p, vec2(-1.7, 2.3)) - t * 2.8) * 0.045;
+    return h;
+  }
+
   void main() {
-    vec3 V = normalize(cameraPosition - vWorldPos);
+    vec3 toCam = cameraPosition - vWorldPos;
+    float dist = length(toCam);
+    vec3 V = toCam / max(dist, 0.001);
     vec3 L = normalize(uSunDir);
 
-    // Fine capillary wave ripples for sparkling water surface
-    vec2 uv1 = vWorldPos.xz * 0.22 + vec2(uTime * 0.35, uTime * 0.21);
-    vec2 uv2 = vWorldPos.xz * 0.48 - vec2(uTime * 0.28, -uTime * 0.42);
-    float r1 = noise(uv1) - 0.5;
-    float r2 = noise(uv2) - 0.5;
-    vec3 N = normalize(vNormal + vec3((r1 + r2 * 0.6) * 0.16, 0.0, (r2 - r1 * 0.6) * 0.16));
+    // Smooth distance-attenuated micro-wave normals
+    float detailFade = 1.0 - smoothstep(22.0, 190.0, dist);
+    float eps = 0.32;
+    vec2 xz = vWorldPos.xz;
+    float hC = microWaveHeight(xz, uTime);
+    float hX = microWaveHeight(xz + vec2(eps, 0.0), uTime);
+    float hZ = microWaveHeight(xz + vec2(0.0, eps), uTime);
+    vec3 microN = vec3((hC - hX) * 0.52, 0.0, (hC - hZ) * 0.52) * (0.18 + 0.82 * detailFade);
 
-    // Schlick Fresnel reflection
+    vec3 N = normalize(vNormal + microN);
+
+    // Realistic Schlick Fresnel (F0 = 0.02 for seawater)
     float NdotV = max(dot(N, V), 0.0);
-    float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.2);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 4.8);
 
-    // Deep-to-shallow ocean base + sunlit subsurface scattering on wave crests
-    float crestFactor = clamp((vCrest + 1.4) * 0.35, 0.0, 1.0);
-    vec3 waterCol = mix(uDeepColor, uShallowColor, crestFactor * 0.65);
+    // True sky reflection gradient based on reflected ray elevation
+    vec3 R = reflect(-V, N);
+    float rElev = clamp(R.y, 0.0, 1.0);
+    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(rElev, 0.45));
+    // Subtle sun corona in sky reflection
+    float rSun = pow(max(dot(R, L), 0.0), 28.0);
+    skyRefl += uSunColor * rSun * 0.45;
 
-    // Subsurface turquoise glow when looking through backlit wave crests
-    float sss = pow(max(dot(V, -L + N * 0.45), 0.0), 3.0) * clamp(vCrest * 0.55 + 0.35, 0.0, 1.0);
-    waterCol += uShallowColor * uSunColor * sss * 0.55;
+    // Deep sapphire troughs + emerald-turquoise subsurface scattering on backlit crests
+    float crestNorm = clamp((vCrest + 1.2) * 0.36, 0.0, 1.0);
+    vec3 waterBody = mix(uDeepColor, uShallowColor, crestNorm * 0.55);
 
-    // Diffuse sunlight wrap
+    float sss = pow(max(dot(V, normalize(-L + N * 0.55)), 0.0), 3.6) * clamp(vCrest * 0.55 + 0.35, 0.0, 1.0);
+    waterBody += uShallowColor * (0.65 + 0.75 * uSunColor) * sss * 0.85;
+
     float NdotL = max(dot(N, L), 0.0);
-    waterCol *= (0.52 + 0.68 * NdotL);
+    waterBody *= (0.48 + 0.62 * NdotL);
 
-    // Sky reflection blended by Fresnel
-    vec3 col = mix(waterCol, uSkyColor * 0.92, clamp(fresnel * 0.85, 0.0, 0.88));
+    // Blend refracted water body and Fresnel sky reflection
+    vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 0.78, 0.03, 0.82));
 
-    // Crisp sun specular path + broader glint
+    // Crisp dual-lobe sun specular glitter dancing on the micro-ripples
     vec3 H = normalize(L + V);
-    float specSharp = pow(max(dot(N, H), 0.0), uSpecPower) * 2.4;
-    float specBroad = pow(max(dot(N, H), 0.0), 22.0) * 0.28;
-    col += uSunColor * (specSharp + specBroad);
+    float NdotH = max(dot(N, H), 0.0);
+    float glitter = pow(NdotH, 420.0) * 4.8;
+    float sunPath = pow(NdotH, 52.0) * 0.34;
+    col += uSunColor * (glitter + sunPath);
 
-    // Whitecap foam on steep wave crests
-    float foamNoise = noise(vWorldPos.xz * 0.42 + uTime * 0.4) * 0.55 + noise(vWorldPos.xz * 1.15 - uTime * 0.5) * 0.45;
-    float foamMask = smoothstep(0.38, 0.72, vFoam * 0.85 + foamNoise * 0.35);
-    vec3 foamColor = mix(vec3(0.75, 0.85, 0.92), vec3(0.98, 0.99, 1.0), NdotL) * (0.45 + 0.55 * length(uSunColor) * 0.58);
-    col = mix(col, foamColor, foamMask * 0.72);
+    // Lacy wind-streaked whitecap foam on steep crests
+    vec2 foamUv = xz * 0.34 + vec2(uTime * 0.32, uTime * 0.18);
+    float lacy = noise(foamUv) * 0.5 + noise(foamUv * 2.8 - uTime * 0.35) * 0.32 + noise(foamUv * 6.4) * 0.18;
+    float crestMask = smoothstep(0.30, 0.56, vFoam * 1.15 + lacy * 0.28);
+    float foamAlpha = crestMask * smoothstep(0.45, 0.76, lacy) * (0.45 + 0.55 * detailFade);
+    vec3 foamCol = mix(uSkyHorizon * 0.75, vec3(0.97, 0.99, 1.0), 0.55 + 0.45 * NdotL);
+    col = mix(col, foamCol, clamp(foamAlpha * 0.82, 0.0, 0.85));
 
-    // Exponential squared fog into horizon haze
-    float dist = length(cameraPosition - vWorldPos);
+    // Seamless atmospheric horizon haze
     float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
     col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
@@ -201,27 +219,26 @@ const FRAGMENT_SHADER = /* glsl */ `
 `;
 
 export function createOcean(weatherPreset, waveScale = 1.0) {
-  const size = 1400;
-  const segments = 190;
+  const size = 1800;
+  const segments = 220;
   const geo = new THREE.PlaneGeometry(size, size, segments, segments);
   geo.rotateX(-Math.PI / 2);
 
-  const sunDir = new THREE.Vector3(...weatherPreset.sunDir).normalize();
+  const sunDir = new THREE.Vector3(...getSunDirectionFromPreset(weatherPreset)).normalize();
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     uniforms: {
       uTime: { value: 0 },
       uWaveScale: { value: waveScale },
-      uOriginOffset: { value: new THREE.Vector2(0, 0) },
       uSunDir: { value: sunDir },
       uSunColor: { value: new THREE.Color(weatherPreset.sunColor) },
-      uSkyColor: { value: new THREE.Color(weatherPreset.skyHorizon) },
+      uSkyTop: { value: new THREE.Color(weatherPreset.skyTop) },
+      uSkyHorizon: { value: new THREE.Color(weatherPreset.skyHorizon) },
       uFogColor: { value: new THREE.Color(weatherPreset.fogColor) },
       uFogDensity: { value: weatherPreset.fogDensity },
       uDeepColor: { value: new THREE.Color(...weatherPreset.oceanDeep) },
-      uShallowColor: { value: new THREE.Color(...weatherPreset.oceanShallow) },
-      uSpecPower: { value: weatherPreset.specularPower }
+      uShallowColor: { value: new THREE.Color(...weatherPreset.oceanShallow) }
     }
   });
 
@@ -237,18 +254,17 @@ export function createOcean(weatherPreset, waveScale = 1.0) {
     applyWeather(preset, newWaveScale = 1.0) {
       this.waveScale = newWaveScale;
       mat.uniforms.uWaveScale.value = newWaveScale;
-      mat.uniforms.uSunDir.value.set(...preset.sunDir).normalize();
+      mat.uniforms.uSunDir.value.set(...getSunDirectionFromPreset(preset)).normalize();
       mat.uniforms.uSunColor.value.setHex(preset.sunColor);
-      mat.uniforms.uSkyColor.value.setHex(preset.skyHorizon);
+      mat.uniforms.uSkyTop.value.setHex(preset.skyTop);
+      mat.uniforms.uSkyHorizon.value.setHex(preset.skyHorizon);
       mat.uniforms.uFogColor.value.setHex(preset.fogColor);
       mat.uniforms.uFogDensity.value = preset.fogDensity;
       mat.uniforms.uDeepColor.value.setRGB(...preset.oceanDeep);
       mat.uniforms.uShallowColor.value.setRGB(...preset.oceanShallow);
-      mat.uniforms.uSpecPower.value = preset.specularPower;
     },
     update(time, focusX, focusZ) {
       mat.uniforms.uTime.value = time;
-      // Snap ocean plane to vertex grid around player so waves stay seamless forever
       mesh.position.x = Math.round(focusX / gridSnap) * gridSnap;
       mesh.position.z = Math.round(focusZ / gridSnap) * gridSnap;
     }

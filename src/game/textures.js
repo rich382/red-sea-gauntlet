@@ -1,4 +1,4 @@
-// Procedural PBR Canvas textures (albedo + bump/roughness) for vessels and port.
+// High-resolution procedural PBR Canvas textures (albedo + bump/roughness + frothy wake alpha)
 // Zero external image assets or CORS issues.
 
 import * as THREE from 'three';
@@ -17,6 +17,7 @@ function toTexture(canvas, repeatX = 1, repeatY = 1, isSRGB = true) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
   if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -27,108 +28,133 @@ export function getContainerMaterial(paletteKey = 'red') {
   if (cache.has(key)) return cache.get(key);
 
   const palettes = {
-    red: ['#9c2c24', '#7e201a', '#b83c33'],
-    blue: ['#1f4b7a', '#16375b', '#2c629c'],
-    orange: ['#c45b1c', '#9c4512', '#d97230'],
-    green: ['#225c42', '#184430', '#2e7556'],
-    slate: ['#45525e', '#323c45', '#5a6a78']
+    red: ['#992922', '#731b16', '#ba3b32', 'ADEN LINE'],
+    blue: ['#1b4978', '#123354', '#29639c', 'MAERSK-G'],
+    orange: ['#c4591a', '#943e0e', '#df7432', 'HAPAG-RS'],
+    green: ['#1d593e', '#133d2a', '#2b7553', 'EVER-SEA'],
+    slate: ['#3e4b57', '#2b353e', '#566675', 'CARGO-EX']
   };
-  const [base, dark, light] = palettes[paletteKey] || palettes.red;
+  const [base, dark, light, brand] = palettes[paletteKey] || palettes.red;
 
-  const albedo = makeCanvas(256, 128);
+  const albedo = makeCanvas(512, 256);
   const ctx = albedo.getContext('2d');
   ctx.fillStyle = base;
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillRect(0, 0, 512, 256);
 
-  const bump = makeCanvas(256, 128);
+  const bump = makeCanvas(512, 256);
   const bctx = bump.getContext('2d');
   bctx.fillStyle = '#808080';
-  bctx.fillRect(0, 0, 256, 128);
+  bctx.fillRect(0, 0, 512, 256);
 
-  // Corrugated steel vertical ribs
-  for (let x = 0; x < 256; x += 8) {
+  // Deep corrugated steel ribs
+  for (let x = 14; x < 498; x += 12) {
     ctx.fillStyle = light;
-    ctx.fillRect(x, 6, 3, 116);
+    ctx.fillRect(x, 14, 5, 228);
     ctx.fillStyle = dark;
-    ctx.fillRect(x + 4, 6, 3, 116);
+    ctx.fillRect(x + 6, 14, 5, 228);
 
-    bctx.fillStyle = '#d8d8d8';
-    bctx.fillRect(x, 6, 3, 116);
-    bctx.fillStyle = '#303030';
-    bctx.fillRect(x + 4, 6, 3, 116);
+    bctx.fillStyle = '#ececec';
+    bctx.fillRect(x, 14, 5, 228);
+    bctx.fillStyle = '#222222';
+    bctx.fillRect(x + 6, 14, 5, 228);
   }
 
-  // Top/bottom steel frame rails
+  // Heavy top/bottom rails & corner castings
   ctx.fillStyle = dark;
-  ctx.fillRect(0, 0, 256, 8);
-  ctx.fillRect(0, 120, 256, 8);
+  ctx.fillRect(0, 0, 512, 16);
+  ctx.fillRect(0, 240, 512, 16);
+  ctx.fillRect(0, 0, 14, 256);
+  ctx.fillRect(498, 0, 14, 256);
 
-  // Weathered rust streaks & salt grime
-  for (let i = 0; i < 45; i++) {
-    const rx = Math.random() * 256;
-    const ry = Math.random() * 110;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(90, 42, 18, 0.32)' : 'rgba(20, 22, 24, 0.16)';
-    ctx.fillRect(rx, ry, 2 + Math.random() * 5, 6 + Math.random() * 24);
+  // Corner casting steel blocks
+  ctx.fillStyle = '#262b30';
+  ctx.fillRect(0, 0, 20, 20);
+  ctx.fillRect(492, 0, 20, 20);
+  ctx.fillRect(0, 236, 20, 20);
+  ctx.fillRect(492, 236, 20, 20);
+
+  // Weathered rust drips & salt spray
+  for (let i = 0; i < 85; i++) {
+    const rx = Math.random() * 512;
+    const ry = Math.random() * 230;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(98, 44, 18, 0.34)' : 'rgba(15, 18, 22, 0.16)';
+    ctx.fillRect(rx, ry, 2 + Math.random() * 7, 10 + Math.random() * 44);
   }
 
-  // Stenciled shipping stripe & code
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.font = 'bold 14px monospace';
-  ctx.fillText('RSG-' + paletteKey.slice(0, 2).toUpperCase() + '42', 18, 34);
+  // Shipping company stripe & bold stenciled logo
+  ctx.fillStyle = 'rgba(255,255,255,0.84)';
+  ctx.fillRect(34, 96, 290, 6);
+  ctx.font = '900 34px sans-serif';
+  ctx.fillText(brand, 34, 86);
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText('RSG-' + paletteKey.slice(0, 2).toUpperCase() + '4820', 360, 48);
 
   const mat = new THREE.MeshStandardMaterial({
     map: toTexture(albedo, 1, 1, true),
     bumpMap: toTexture(bump, 1, 1, false),
-    bumpScale: 0.18,
-    roughness: 0.68,
-    metalness: 0.42
+    bumpScale: 0.24,
+    roughness: 0.62,
+    metalness: 0.48
   });
   cache.set(key, mat);
   return mat;
 }
 
-export function getHullSteelMaterial(hexColor = '#2b343d') {
-  const key = 'hull_' + hexColor;
+export function getHullSteelMaterial(hexColor = '#1e2733', addDraftMarks = false) {
+  const key = 'hull_' + hexColor + '_' + addDraftMarks;
   if (cache.has(key)) return cache.get(key);
 
-  const c = makeCanvas(256, 256);
+  const c = makeCanvas(512, 256);
   const ctx = c.getContext('2d');
   ctx.fillStyle = hexColor;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 256);
 
-  const bump = makeCanvas(256, 256);
+  const bump = makeCanvas(512, 256);
   const bctx = bump.getContext('2d');
   bctx.fillStyle = '#808080';
-  bctx.fillRect(0, 0, 256, 256);
+  bctx.fillRect(0, 0, 512, 256);
 
-  // Welded steel plate grid
-  ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+  // Welded steel hull plate seams
+  ctx.strokeStyle = 'rgba(0,0,0,0.34)';
   ctx.lineWidth = 2;
-  bctx.strokeStyle = '#383838';
+  bctx.strokeStyle = '#303030';
   bctx.lineWidth = 2;
-  for (let y = 0; y < 256; y += 32) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
-    bctx.beginPath(); bctx.moveTo(0, y); bctx.lineTo(256, y); bctx.stroke();
+  for (let y = 0; y < 256; y += 42) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+    bctx.beginPath(); bctx.moveTo(0, y); bctx.lineTo(512, y); bctx.stroke();
   }
-  for (let x = 0; x < 256; x += 64) {
+  for (let x = 0; x < 512; x += 85) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
     bctx.beginPath(); bctx.moveTo(x, 0); bctx.lineTo(x, 256); bctx.stroke();
   }
 
-  // Rust drips & salt spray weathering
-  for (let i = 0; i < 65; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(118, 52, 22, 0.25)' : 'rgba(205, 218, 230, 0.08)';
-    ctx.fillRect(x, y, 2 + Math.random() * 6, 8 + Math.random() * 34);
+  // Realistic vertical rust streaks from hawsepipes & scuppers
+  for (let i = 0; i < 110; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 220;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 56, 22, 0.28)' : 'rgba(210, 224, 236, 0.08)';
+    ctx.fillRect(x, y, 2 + Math.random() * 6, 14 + Math.random() * 65);
+  }
+
+  if (addDraftMarks) {
+    // Crisp white waterline stripe & draft marks
+    ctx.fillStyle = 'rgba(236, 242, 248, 0.78)';
+    ctx.fillRect(0, 238, 512, 6);
+    ctx.font = 'bold 14px monospace';
+    for (let x = 40; x < 500; x += 140) {
+      ctx.fillText('12M', x, 228);
+      ctx.fillRect(x - 10, 210, 8, 2);
+      ctx.fillRect(x - 10, 220, 8, 2);
+      ctx.fillRect(x - 10, 230, 8, 2);
+    }
   }
 
   const mat = new THREE.MeshStandardMaterial({
     map: toTexture(c, 3, 1, true),
     bumpMap: toTexture(bump, 3, 1, false),
-    bumpScale: 0.12,
-    roughness: 0.62,
-    metalness: 0.55
+    bumpScale: 0.16,
+    roughness: 0.56,
+    metalness: 0.58
   });
   cache.set(key, mat);
   return mat;
@@ -137,69 +163,139 @@ export function getHullSteelMaterial(hexColor = '#2b343d') {
 export function getDeckMaterial() {
   if (cache.has('deck')) return cache.get('deck');
 
-  const c = makeCanvas(256, 256);
+  const c = makeCanvas(512, 512);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#3c434a';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#333b42';
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Nonskid steel diamond speckles
-  for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  // Subtle steel deck plating seams
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < 512; y += 64) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
   }
 
-  // Hazard walkway lines
+  // Nonskid texture speckles
+  for (let i = 0; i < 1800; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+
+  // Hazard yellow walkway lines
   ctx.fillStyle = '#d4a62a';
-  ctx.fillRect(10, 0, 6, 256);
-  ctx.fillRect(240, 0, 6, 256);
+  ctx.fillRect(22, 0, 10, 512);
+  ctx.fillRect(480, 0, 10, 512);
 
   const mat = new THREE.MeshStandardMaterial({
     map: toTexture(c, 1, 4, true),
-    roughness: 0.85,
-    metalness: 0.3
+    roughness: 0.82,
+    metalness: 0.34
   });
   cache.set('deck', mat);
   return mat;
 }
 
-export function getWoodSkiffMaterial(tint = '#5a4a3a') {
+export function getWoodSkiffMaterial(tint = '#574636') {
   const key = 'wood_' + tint;
   if (cache.has(key)) return cache.get(key);
 
-  const c = makeCanvas(256, 128);
+  const c = makeCanvas(512, 256);
   const ctx = c.getContext('2d');
   ctx.fillStyle = tint;
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillRect(0, 0, 512, 256);
 
-  for (let y = 0; y < 128; y += 16) {
+  // Painted gunwale accent stripe
+  ctx.fillStyle = '#c8422b';
+  ctx.fillRect(0, 0, 512, 28);
+  ctx.fillStyle = '#e8e4d8';
+  ctx.fillRect(0, 28, 512, 10);
+
+  for (let y = 44; y < 256; y += 22) {
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.fillRect(0, y, 256, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fillRect(0, y + 3, 256, 2);
+    ctx.fillRect(0, y, 512, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.fillRect(0, y + 3, 512, 2);
   }
-  for (let i = 0; i < 80; i++) {
-    ctx.fillStyle = 'rgba(30,22,16,0.18)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 128, 20 + Math.random() * 40, 2);
+  for (let i = 0; i < 140; i++) {
+    ctx.fillStyle = 'rgba(22,16,12,0.20)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 256, 25 + Math.random() * 55, 3);
   }
 
   const mat = new THREE.MeshStandardMaterial({
     map: toTexture(c, 2, 1, true),
-    roughness: 0.78,
-    metalness: 0.12
+    roughness: 0.72,
+    metalness: 0.16
   });
   cache.set(key, mat);
   return mat;
 }
 
-export function getBridgeGlassMaterial() {
-  if (cache.has('glass')) return cache.get('glass');
+export function getBridgeGlassMaterial(isNight = false) {
+  const key = 'glass_' + isNight;
+  if (cache.has(key)) return cache.get(key);
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x16384d,
-    emissive: 0x0b2230,
-    emissiveIntensity: 0.65,
-    roughness: 0.12,
-    metalness: 0.9
+    color: 0x0b1f2e,
+    emissive: isNight ? 0x3b6078 : 0x071824,
+    emissiveIntensity: isNight ? 0.95 : 0.25,
+    roughness: 0.08,
+    metalness: 0.95
   });
-  cache.set('glass', mat);
+  cache.set(key, mat);
   return mat;
+}
+
+export function getWakeTexture() {
+  if (cache.has('wake_tex')) return cache.get('wake_tex');
+
+  const c = makeCanvas(256, 512);
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 512);
+
+  // V-shaped frothy stern wake + center propeller turbulence
+  for (let y = 0; y < 512; y++) {
+    const t = y / 512; // 0 = right behind stern, 1 = far behind
+    const fade = Math.pow(1 - t, 1.45) * Math.min(1, t * 14);
+    const armSpread = 16 + t * 94;
+
+    // Left & right V-arms
+    for (const side of [-1, 1]) {
+      const cx = 128 + side * armSpread;
+      const w = 10 + t * 26;
+      const grad = ctx.createRadialGradient(cx, y, 0, cx, y, w);
+      grad.addColorStop(0, `rgba(240, 248, 255, ${(fade * 0.72).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(210, 234, 248, ${(fade * 0.32).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(210, 234, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - w, y, w * 2, 2);
+    }
+
+    // Center prop wash
+    const cw = 18 + t * 44;
+    const cgrad = ctx.createRadialGradient(128, y, 0, 128, y, cw);
+    cgrad.addColorStop(0, `rgba(230, 246, 255, ${(fade * 0.45).toFixed(3)})`);
+    cgrad.addColorStop(1, 'rgba(200, 230, 245, 0)');
+    ctx.fillStyle = cgrad;
+    ctx.fillRect(128 - cw, y, cw * 2, 2);
+  }
+
+  // Lacy foam speckles
+  for (let i = 0; i < 1600; i++) {
+    const y = Math.random() * 480;
+    const t = y / 512;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const x = 128 + side * (14 + t * 94 + (Math.random() - 0.5) * (20 + t * 38));
+    const a = (1 - t) * (0.25 + Math.random() * 0.55);
+    ctx.fillStyle = `rgba(255,255,255,${a.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 1 + Math.random() * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cache.set('wake_tex', tex);
+  return tex;
 }

@@ -1,6 +1,5 @@
-// 3D Combat & Ocean FX manager:
-// Bow spray, V-wake foam, funnel smoke, tracers, muzzle flashes, water splash columns,
-// RPG smoke trails & fiery explosions, arcing water cannon jets, barbed-wire sparks, flares.
+// Crisp 3D Combat & Ocean FX manager (bloom-ready high-luminance tracers, flares, fireballs,
+// fine bow-spray mist, water splash columns, arcing water-cannon jets, barbed-wire sparks).
 
 import * as THREE from 'three';
 
@@ -11,23 +10,23 @@ export class FxManager {
     this.projectiles = [];
     this.flares = [];
 
-    // Shared geometries & materials for high FPS
     this.sphereGeo = new THREE.SphereGeometry(1, 6, 6);
     this.boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    this.tracerGeo = new THREE.BoxGeometry(0.18, 0.18, 2.4);
-    this.rocketGeo = new THREE.CylinderGeometry(0.14, 0.18, 1.5, 6);
+    this.tracerGeo = new THREE.BoxGeometry(0.14, 0.14, 3.2);
+    this.rocketGeo = new THREE.CylinderGeometry(0.13, 0.17, 1.6, 6);
     this.rocketGeo.rotateX(Math.PI / 2);
 
+    // High-HDR colors (>1.0) trigger subtle UnrealBloom glow cleanly!
     this.mats = {
-      foam: new THREE.MeshBasicMaterial({ color: 0xebf6ff, transparent: true, opacity: 0.72 }),
-      waterJet: new THREE.MeshBasicMaterial({ color: 0x8be2ff, transparent: true, opacity: 0.78 }),
-      smoke: new THREE.MeshBasicMaterial({ color: 0x2a2d30, transparent: true, opacity: 0.55 }),
-      fire: new THREE.MeshBasicMaterial({ color: 0xff7b22, transparent: true, opacity: 0.92 }),
-      spark: new THREE.MeshBasicMaterial({ color: 0xffe47a, transparent: true, opacity: 0.95 }),
-      flare: new THREE.MeshBasicMaterial({ color: 0xfff7d6, transparent: true, opacity: 0.98 }),
-      tracerFriendly: new THREE.MeshBasicMaterial({ color: 0xffd255 }),
-      tracerEnemy: new THREE.MeshBasicMaterial({ color: 0xff5a36 }),
-      rocket: new THREE.MeshStandardMaterial({ color: 0x3b443b, emissive: 0xff5500, emissiveIntensity: 0.8 })
+      mist: new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.55 }),
+      waterJet: new THREE.MeshBasicMaterial({ color: 0xa6e8ff, transparent: true, opacity: 0.72 }),
+      smoke: new THREE.MeshBasicMaterial({ color: 0x262a2e, transparent: true, opacity: 0.48 }),
+      fire: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.15, 0.22), transparent: true, opacity: 0.95 }),
+      spark: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 2.3, 0.8), transparent: true, opacity: 0.95 }),
+      flare: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.9, 2.1), transparent: true, opacity: 0.98 }),
+      tracerFriendly: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 2.1, 0.6) }),
+      tracerEnemy: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 0.65, 0.3) }),
+      rocket: new THREE.MeshStandardMaterial({ color: 0x3b443b, emissive: new THREE.Color(2.4, 0.8, 0.15), emissiveIntensity: 1.0 })
     };
   }
 
@@ -40,8 +39,8 @@ export class FxManager {
     this.flares = [];
   }
 
-  _spawnParticle(mesh, pos, vel, life, scaleStart, scaleEnd, gravity = 0, drag = 0.98) {
-    if (this.particles.length > 340) {
+  _spawnParticle(mesh, pos, vel, life, scaleStart, scaleEnd, gravity = 0, drag = 0.98, maxOpacity = 0.75) {
+    if (this.particles.length > 360) {
       const oldest = this.particles.shift();
       this.scene.remove(oldest.mesh);
     }
@@ -56,88 +55,75 @@ export class FxManager {
       scaleStart,
       scaleEnd,
       gravity,
-      drag
+      drag,
+      maxOpacity
     });
-  }
-
-  spawnWake(pos, forward, width = 1.6, speed = 10) {
-    const right = new THREE.Vector3(-forward.z, 0, forward.x);
-    for (const side of [-1, 1]) {
-      const p = pos.clone()
-        .addScaledVector(right, side * width * (0.4 + Math.random() * 0.4))
-        .add(new THREE.Vector3(0, 0.15, 0));
-      const vel = right.clone().multiplyScalar(side * (1.5 + Math.random() * 2.2))
-        .addScaledVector(forward, -speed * 0.18);
-      vel.y = 0.4 + Math.random() * 0.6;
-      const m = new THREE.Mesh(this.sphereGeo, this.mats.foam.clone());
-      this._spawnParticle(m, p, vel, 0.9 + Math.random() * 0.5, 0.55, 2.2, -1.2, 0.96);
-    }
   }
 
   spawnBowSpray(pos, forward, scale = 1.0) {
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1;
-      const vel = right.clone().multiplyScalar(side * (2.5 + Math.random() * 2.5) * scale)
-        .addScaledVector(forward, 1.5);
-      vel.y = (3.0 + Math.random() * 2.5) * scale;
-      const m = new THREE.Mesh(this.sphereGeo, this.mats.foam.clone());
-      this._spawnParticle(m, pos, vel, 0.65, 0.45 * scale, 1.45 * scale, -11, 0.97);
+    for (let i = 0; i < 3; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const vel = right.clone().multiplyScalar(side * (2.6 + Math.random() * 2.8) * scale)
+        .addScaledVector(forward, 1.4);
+      vel.y = (2.8 + Math.random() * 2.6) * scale;
+      const m = new THREE.Mesh(this.sphereGeo, this.mats.mist.clone());
+      this._spawnParticle(m, pos, vel, 0.55, 0.22 * scale, 0.95 * scale, -11.5, 0.96, 0.45);
     }
   }
 
   spawnSmokePuff(pos, scale = 1.0, fiery = false) {
     const mat = fiery ? this.mats.fire.clone() : this.mats.smoke.clone();
     const m = new THREE.Mesh(this.sphereGeo, mat);
-    const vel = new THREE.Vector3((Math.random() - 0.5) * 1.8, 3.2 + Math.random() * 2.2, (Math.random() - 0.5) * 1.8);
-    this._spawnParticle(m, pos, vel, fiery ? 0.55 : 1.45, 0.5 * scale, 2.4 * scale, 0.4, 0.98);
+    const vel = new THREE.Vector3((Math.random() - 0.5) * 1.6, 3.0 + Math.random() * 2.0, (Math.random() - 0.5) * 1.6);
+    this._spawnParticle(m, pos, vel, fiery ? 0.52 : 1.5, 0.42 * scale, 2.2 * scale, 0.35, 0.98, fiery ? 0.9 : 0.42);
   }
 
   spawnWaterSplash(pos, big = false) {
-    const count = big ? 10 : 5;
+    const count = big ? 12 : 6;
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.sphereGeo, this.mats.foam.clone());
-      const spread = big ? 4.5 : 2.0;
+      const m = new THREE.Mesh(this.sphereGeo, this.mats.mist.clone());
+      const spread = big ? 4.2 : 1.8;
       const vel = new THREE.Vector3(
         (Math.random() - 0.5) * spread,
-        (big ? 11 : 6.5) + Math.random() * (big ? 8 : 4),
+        (big ? 11.5 : 6.8) + Math.random() * (big ? 8 : 4),
         (Math.random() - 0.5) * spread
       );
-      this._spawnParticle(m, pos, vel, big ? 1.0 : 0.65, big ? 0.65 : 0.35, big ? 2.1 : 1.0, -18, 0.98);
+      this._spawnParticle(m, pos, vel, big ? 0.95 : 0.6, big ? 0.45 : 0.24, big ? 1.8 : 0.85, -18, 0.98, 0.62);
     }
   }
 
-  spawnWaterJet(origin, targetDir, speed = 42) {
-    for (let i = 0; i < 3; i++) {
+  spawnWaterJet(origin, targetDir, speed = 44) {
+    for (let i = 0; i < 4; i++) {
       const m = new THREE.Mesh(this.sphereGeo, this.mats.waterJet.clone());
       const vel = targetDir.clone().multiplyScalar(speed + Math.random() * 6);
-      vel.y += 4.5 + Math.random() * 2.0;
-      vel.x += (Math.random() - 0.5) * 2.5;
-      vel.z += (Math.random() - 0.5) * 2.5;
-      this._spawnParticle(m, origin, vel, 0.72, 0.42, 1.35, -12, 0.99);
+      vel.y += 4.2 + Math.random() * 2.0;
+      vel.x += (Math.random() - 0.5) * 2.2;
+      vel.z += (Math.random() - 0.5) * 2.2;
+      this._spawnParticle(m, origin, vel, 0.7, 0.26, 1.05, -12, 0.99, 0.68);
     }
   }
 
   spawnWireSparks(pos) {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const m = new THREE.Mesh(this.boxGeo, this.mats.spark.clone());
       const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 8,
-        3 + Math.random() * 5,
-        (Math.random() - 0.5) * 8
+        (Math.random() - 0.5) * 9,
+        3.5 + Math.random() * 5,
+        (Math.random() - 0.5) * 9
       );
-      this._spawnParticle(m, pos, vel, 0.38, 0.22, 0.04, -15, 0.96);
+      this._spawnParticle(m, pos, vel, 0.36, 0.18, 0.03, -15, 0.96, 0.95);
     }
   }
 
   spawnMuzzleFlash(pos) {
     const m = new THREE.Mesh(this.sphereGeo, this.mats.spark.clone());
-    this._spawnParticle(m, pos, new THREE.Vector3(0, 0.5, 0), 0.08, 0.75, 0.1, 0, 1);
+    this._spawnParticle(m, pos, new THREE.Vector3(0, 0.4, 0), 0.07, 0.62, 0.08, 0, 1, 0.95);
   }
 
   spawnExplosion(pos, scale = 1.0) {
-    for (let i = 0; i < 16; i++) {
-      const fiery = i < 10;
+    for (let i = 0; i < 18; i++) {
+      const fiery = i < 11;
       const m = new THREE.Mesh(this.sphereGeo, fiery ? this.mats.fire.clone() : this.mats.smoke.clone());
       const vel = new THREE.Vector3(
         (Math.random() - 0.5) * 16 * scale,
@@ -148,11 +134,12 @@ export class FxManager {
         m,
         pos,
         vel,
-        fiery ? 0.65 : 1.35,
-        (fiery ? 0.9 : 1.2) * scale,
-        (fiery ? 3.2 : 4.2) * scale,
+        fiery ? 0.62 : 1.35,
+        (fiery ? 0.8 : 1.0) * scale,
+        (fiery ? 3.0 : 4.0) * scale,
         fiery ? -4 : 1.5,
-        0.94
+        0.94,
+        fiery ? 0.95 : 0.5
       );
     }
     this.spawnWaterSplash(pos, true);
@@ -163,7 +150,7 @@ export class FxManager {
     for (let i = 0; i < 6; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const mesh = new THREE.Mesh(this.sphereGeo, this.mats.flare.clone());
-      mesh.scale.setScalar(0.55);
+      mesh.scale.setScalar(0.5);
       mesh.position.copy(origin);
       this.scene.add(mesh);
       const vel = right.clone().multiplyScalar(side * (9 + Math.random() * 8))
@@ -184,8 +171,7 @@ export class FxManager {
           : this.mats.tracerEnemy
     );
     mesh.position.copy(origin);
-    const targetLook = origin.clone().add(velocity);
-    mesh.lookAt(targetLook);
+    mesh.lookAt(origin.clone().add(velocity));
     this.scene.add(mesh);
     this.projectiles.push({
       mesh,
@@ -199,7 +185,6 @@ export class FxManager {
   }
 
   update(dt, sampleWaveFn, time, waveScale, onProjectileHit) {
-    // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
@@ -215,11 +200,10 @@ export class FxManager {
       const sc = p.scaleStart + (p.scaleEnd - p.scaleStart) * t;
       p.mesh.scale.setScalar(Math.max(0.01, sc));
       if (p.mesh.material && p.mesh.material.transparent) {
-        p.mesh.material.opacity = Math.max(0, (1 - t) * 0.85);
+        p.mesh.material.opacity = Math.max(0, (1 - t) * p.maxOpacity);
       }
     }
 
-    // Update flares
     for (let i = this.flares.length - 1; i >= 0; i--) {
       const fl = this.flares[i];
       fl.life -= dt;
@@ -232,11 +216,10 @@ export class FxManager {
       fl.vel.multiplyScalar(0.985);
       fl.mesh.position.addScaledVector(fl.vel, dt);
       if (Math.random() < 0.45) {
-        this.spawnSmokePuff(fl.mesh.position, 0.35, false);
+        this.spawnSmokePuff(fl.mesh.position, 0.32, false);
       }
     }
 
-    // Update projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.life -= dt;
@@ -245,7 +228,7 @@ export class FxManager {
         this.projectiles.splice(i, 1);
         continue;
       }
-      pr.vel.y -= (pr.type === 'rpg' ? 2.4 : 3.2) * dt;
+      pr.vel.y -= (pr.type === 'rpg' ? 2.4 : 3.0) * dt;
       pr.mesh.position.addScaledVector(pr.vel, dt);
       pr.mesh.lookAt(pr.mesh.position.clone().add(pr.vel));
 
@@ -253,9 +236,8 @@ export class FxManager {
         pr.smokeTimer += dt;
         if (pr.smokeTimer > 0.03) {
           pr.smokeTimer = 0;
-          this.spawnSmokePuff(pr.mesh.position, 0.45, Math.random() < 0.35);
+          this.spawnSmokePuff(pr.mesh.position, 0.42, Math.random() < 0.38);
         }
-        // Deflect RPG if near active flares!
         for (const fl of this.flares) {
           if (fl.mesh.position.distanceTo(pr.mesh.position) < 28) {
             pr.vel.x += (Math.random() - 0.5) * 45 * dt;
@@ -264,7 +246,6 @@ export class FxManager {
         }
       }
 
-      // Check vessel hit callback
       const hitResult = onProjectileHit(pr);
       if (hitResult) {
         if (pr.type === 'rpg') this.spawnExplosion(pr.mesh.position, 1.15);
@@ -274,7 +255,6 @@ export class FxManager {
         continue;
       }
 
-      // Check ocean surface hit
       const waveY = sampleWaveFn(pr.mesh.position.x, pr.mesh.position.z, time, waveScale).height;
       if (pr.mesh.position.y <= waveY) {
         pr.mesh.position.y = waveY;

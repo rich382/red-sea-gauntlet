@@ -1,28 +1,30 @@
-// Procedural atmospheric sky dome + dynamic scene lighting for all 4 weather presets.
+// Physical Rayleigh/Mie Sky (Three.js Sky) + Procedural Layered Cloud Dome
+// + PMREM Environment Map reflections + Distant Gulf of Aden Coastal Mountains.
 
 import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { getSunDirectionFromPreset } from '../data/vessels.js';
 
-const SKY_VERT = /* glsl */ `
-  varying vec3 vWorldDir;
+const CLOUD_VERT = /* glsl */ `
+  varying vec3 vDir;
   void main() {
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vWorldDir = normalize(position);
-    gl_Position = projectionMatrix * viewMatrix * wp;
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
-const SKY_FRAG = /* glsl */ `
-  uniform vec3 uTopColor;
-  uniform vec3 uHorizonColor;
-  uniform vec3 uSunDir;
-  uniform vec3 uSunGlow;
-  uniform float uIsNight;
+const CLOUD_FRAG = /* glsl */ `
   uniform float uTime;
+  uniform vec3 uSunDir;
+  uniform vec3 uCloudLight;
+  uniform vec3 uCloudShadow;
+  uniform float uCoverage;
+  uniform float uIsNight;
 
-  varying vec3 vWorldDir;
+  varying vec3 vDir;
 
   float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
   }
 
   float noise(vec2 p) {
@@ -36,60 +38,134 @@ const SKY_FRAG = /* glsl */ `
     );
   }
 
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = rot * p * 2.05;
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
-    vec3 dir = normalize(vWorldDir);
-    float h = clamp(dir.y, 0.0, 1.0);
-    vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.52));
+    vec3 dir = normalize(vDir);
+    if (dir.y < 0.01) discard;
 
-    // Soft atmospheric cloud wisps
-    if (dir.y > 0.03) {
-      vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.4 + vec2(uTime * 0.008, uTime * 0.004);
-      float c = noise(cloudUv) * 0.6 + noise(cloudUv * 2.3) * 0.4;
-      float cloudMask = smoothstep(0.52, 0.85, c) * smoothstep(0.03, 0.28, dir.y);
-      vec3 cloudCol = mix(uHorizonColor * 1.15, uSunGlow, 0.35);
-      col = mix(col, cloudCol, cloudMask * (uIsNight > 0.5 ? 0.18 : 0.38));
-    }
+    // Project onto curved cloud ceiling
+    vec2 uv = dir.xz / (dir.y + 0.22) * 1.15;
+    vec2 drift = vec2(uTime * 0.006, uTime * 0.003);
 
-    // Sun / Moon disc & atmospheric halo
-    vec3 sunDir = normalize(uSunDir);
-    float sunDot = max(dot(dir, sunDir), 0.0);
-    float halo = pow(sunDot, 14.0) * 0.45 + pow(sunDot, 180.0) * 1.25;
-    float disc = smoothstep(0.9985, 0.9994, sunDot) * 2.2;
-    col += uSunGlow * (halo + disc);
+    float n1 = fbm(uv + drift);
+    float n2 = fbm(uv * 2.3 - drift * 1.4);
+    float density = n1 * 0.68 + n2 * 0.32;
 
-    // Subtle stars on Moonlit Night Raid
-    if (uIsNight > 0.5 && dir.y > 0.12) {
-      vec2 starGrid = floor(dir.xz / (dir.y + 0.2) * 90.0);
-      float s = hash(starGrid);
-      if (s > 0.992) {
-        col += vec3(0.8, 0.9, 1.0) * (0.4 + 0.6 * sin(uTime * 2.0 + s * 40.0));
-      }
-    }
+    float threshold = 1.0 - uCoverage;
+    float cloud = smoothstep(threshold, threshold + 0.34, density);
+    float horizonFade = smoothstep(0.02, 0.24, dir.y);
+    float alpha = cloud * horizonFade * (uIsNight > 0.5 ? 0.55 : 0.86);
 
-    gl_FragColor = vec4(col, 1.0);
+    // Sunlit silver-lining on edges facing sun
+    float sunAlign = max(dot(dir, normalize(uSunDir)), 0.0);
+    float rim = pow(sunAlign, 5.0) * 0.55 + (1.0 - cloud) * 0.25;
+    vec3 col = mix(uCloudShadow, uCloudLight, clamp(0.32 + rim + n2 * 0.35, 0.0, 1.0));
+
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
-export function createSkyAndLighting(scene, weatherPreset) {
-  const skyGeo = new THREE.SphereGeometry(950, 32, 20);
-  const skyMat = new THREE.ShaderMaterial({
-    vertexShader: SKY_VERT,
-    fragmentShader: SKY_FRAG,
+function createCoastalHorizon() {
+  const group = new THREE.Group();
+  const ridgeMat = new THREE.MeshStandardMaterial({
+    color: 0x586270,
+    roughness: 0.98,
+    metalness: 0.0
+  });
+
+  // Distant arid Somali (starboard) & Yemeni (port) mountain ranges with smooth tapered ends
+  for (const side of [-1, 1]) {
+    const segs = 64;
+    const len = 1900;
+    const geo = new THREE.PlaneGeometry(len, 85, segs, 4);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const edgeU = (x + len / 2) / len;
+      const envelope = Math.pow(Math.sin(Math.max(0, Math.min(1, edgeU)) * Math.PI), 0.65);
+      const t = (y + 42.5) / 85;
+      if (t > 0.1) {
+        const ridge =
+          32 +
+          Math.sin(x * 0.007 + side * 2.0) * 20 +
+          Math.sin(x * 0.019 - side) * 12 +
+          Math.cos(x * 0.043) * 6;
+        pos.setY(i, -26 + ridge * t * envelope);
+      } else {
+        pos.setY(i, -26);
+      }
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, ridgeMat);
+    mesh.position.set(side * 680, 18, 0);
+    mesh.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    group.add(mesh);
+  }
+  return group;
+}
+
+export function createSkyAndLighting(scene, renderer, weatherPreset) {
+  const sky = new Sky();
+  sky.scale.setScalar(1800);
+  scene.add(sky);
+
+  // Night star dome (visible only during Moonlit Night Raid)
+  const starCount = 450;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(0.1 + Math.random() * 0.9);
+    const r = 820;
+    starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    starPos[i * 3 + 1] = r * Math.cos(phi);
+    starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({ color: 0xdbeafe, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.85 });
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.visible = !!weatherPreset.isNight;
+  scene.add(stars);
+
+  // Procedural layered cloud dome
+  const cloudGeo = new THREE.SphereGeometry(860, 32, 20);
+  const cloudMat = new THREE.ShaderMaterial({
+    vertexShader: CLOUD_VERT,
+    fragmentShader: CLOUD_FRAG,
     side: THREE.BackSide,
+    transparent: true,
     depthWrite: false,
     uniforms: {
-      uTopColor: { value: new THREE.Color(weatherPreset.skyTop) },
-      uHorizonColor: { value: new THREE.Color(weatherPreset.skyHorizon) },
-      uSunDir: { value: new THREE.Vector3(...weatherPreset.sunDir).normalize() },
-      uSunGlow: { value: new THREE.Color(weatherPreset.sunGlow) },
-      uIsNight: { value: weatherPreset.isNight ? 1.0 : 0.0 },
-      uTime: { value: 0 }
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(...getSunDirectionFromPreset(weatherPreset)) },
+      uCloudLight: { value: new THREE.Color(...weatherPreset.cloudLight) },
+      uCloudShadow: { value: new THREE.Color(...weatherPreset.cloudShadow) },
+      uCoverage: { value: weatherPreset.cloudCoverage },
+      uIsNight: { value: weatherPreset.isNight ? 1.0 : 0.0 }
     }
   });
-  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-  skyMesh.frustumCulled = false;
-  scene.add(skyMesh);
+  const cloudDome = new THREE.Mesh(cloudGeo, cloudMat);
+  cloudDome.frustumCulled = false;
+  scene.add(cloudDome);
 
+  // Distant Gulf of Aden mountain ridges
+  const coast = createCoastalHorizon();
+  scene.add(coast);
+
+  // Primary directional sun/moon light with soft shadows
   const sunLight = new THREE.DirectionalLight(weatherPreset.sunColor, weatherPreset.sunIntensity);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 2048;
@@ -101,7 +177,7 @@ export function createSkyAndLighting(scene, weatherPreset) {
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0006;
+  sunLight.shadow.bias = -0.0005;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -112,34 +188,73 @@ export function createSkyAndLighting(scene, weatherPreset) {
   );
   scene.add(hemiLight);
 
-  scene.fog = new THREE.FogExp2(weatherPreset.fogColor, weatherPreset.fogDensity);
+  // PMREM generator for genuine PBR metallic/glass reflections
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  let envRT = null;
 
-  const sunDirVec = new THREE.Vector3(...weatherPreset.sunDir).normalize();
+  const sunDirVec = new THREE.Vector3();
+
+  function applyWeather(preset) {
+    const dir = getSunDirectionFromPreset(preset);
+    sunDirVec.set(dir[0], dir[1], dir[2]).normalize();
+
+    const u = sky.material.uniforms;
+    u['turbidity'].value = preset.turbidity;
+    u['rayleigh'].value = preset.rayleigh;
+    u['mieCoefficient'].value = preset.mieCoefficient;
+    u['mieDirectionalG'].value = preset.mieDirectionalG;
+    u['sunPosition'].value.copy(sunDirVec);
+
+    stars.visible = !!preset.isNight;
+
+    cloudMat.uniforms.uSunDir.value.copy(sunDirVec);
+    cloudMat.uniforms.uCloudLight.value.setRGB(...preset.cloudLight);
+    cloudMat.uniforms.uCloudShadow.value.setRGB(...preset.cloudShadow);
+    cloudMat.uniforms.uCoverage.value = preset.cloudCoverage;
+    cloudMat.uniforms.uIsNight.value = preset.isNight ? 1.0 : 0.0;
+
+    sunLight.color.setHex(preset.sunColor);
+    sunLight.intensity = preset.sunIntensity;
+    hemiLight.color.setHex(preset.hemiSky);
+    hemiLight.groundColor.setHex(preset.hemiGround);
+    hemiLight.intensity = preset.hemiIntensity;
+
+    renderer.toneMappingExposure = preset.exposure || 1.06;
+    scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);
+
+    // Rebuild PMREM environment map from the physical sky
+    const envScene = new THREE.Scene();
+    const envSky = new Sky();
+    envSky.scale.setScalar(100);
+    envSky.material.uniforms['turbidity'].value = preset.turbidity;
+    envSky.material.uniforms['rayleigh'].value = preset.rayleigh;
+    envSky.material.uniforms['mieCoefficient'].value = preset.mieCoefficient;
+    envSky.material.uniforms['mieDirectionalG'].value = preset.mieDirectionalG;
+    envSky.material.uniforms['sunPosition'].value.copy(sunDirVec);
+    envScene.add(envSky);
+
+    if (envRT) envRT.dispose();
+    envRT = pmrem.fromScene(envScene, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = preset.envIntensity ?? 0.42;
+  }
+
+  applyWeather(weatherPreset);
 
   return {
-    skyMesh,
+    sky,
     sunLight,
     hemiLight,
-    applyWeather(preset) {
-      skyMat.uniforms.uTopColor.value.setHex(preset.skyTop);
-      skyMat.uniforms.uHorizonColor.value.setHex(preset.skyHorizon);
-      sunDirVec.set(...preset.sunDir).normalize();
-      skyMat.uniforms.uSunDir.value.copy(sunDirVec);
-      skyMat.uniforms.uSunGlow.value.setHex(preset.sunGlow);
-      skyMat.uniforms.uIsNight.value = preset.isNight ? 1.0 : 0.0;
-
-      sunLight.color.setHex(preset.sunColor);
-      sunLight.intensity = preset.sunIntensity;
-      hemiLight.color.setHex(preset.hemiSky);
-      hemiLight.groundColor.setHex(preset.hemiGround);
-      hemiLight.intensity = preset.hemiIntensity;
-
-      scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);
-    },
+    sunDirVec,
+    applyWeather,
     update(time, focusPos) {
-      skyMat.uniforms.uTime.value = time;
-      skyMesh.position.copy(focusPos);
-      sunLight.position.copy(focusPos).addScaledVector(sunDirVec, 160);
+      cloudMat.uniforms.uTime.value = time;
+      sky.position.copy(focusPos);
+      cloudDome.position.copy(focusPos);
+      stars.position.copy(focusPos);
+      coast.position.z = focusPos.z;
+      sunLight.position.copy(focusPos).addScaledVector(sunDirVec, 170);
       sunLight.target.position.copy(focusPos);
     }
   };

@@ -1,7 +1,12 @@
-// Main 3D WebGL Game Engine for RED SEA GAUNTLET.
-// Supports Menu Showcase, Captain Career Mode, and Pirate Career Mode.
+// Main 3D WebGL Game Engine for RED SEA GAUNTLET
+// Features EffectComposer + UnrealBloomPass + OutputPass, Three-Quarter Naval Chase Camera
+// with mouse-wheel zoom & recoil shake, dynamic Pirate speed FOV, and live wake ribbons.
 
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { WEATHER_PRESETS } from '../data/vessels.js';
 import { computeCaptainStats, computePirateStats } from '../data/upgrades.js';
 import { createOcean, sampleWave } from './ocean.js';
@@ -25,27 +30,41 @@ export class GameEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.5, 1600);
-    this.camera.position.set(28, 22, -40);
+    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.5, 2200);
+    this.camera.position.set(34, 18, -36);
+
+    // Post-processing pipeline: Render -> subtle crisp UnrealBloom -> ACES OutputPass
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.26, // crisp subtle strength
+      0.34, // tight radius
+      1.35  // strict HDR threshold: only emissive tracers, fireballs, flares, nav lights & peak sun glitter bloom
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     const initialWeather = WEATHER_PRESETS.sunset;
     this.weather = initialWeather;
     this.waveScale = 1.05;
-    this.sky = createSkyAndLighting(this.scene, initialWeather);
+    this.sky = createSkyAndLighting(this.scene, this.renderer, initialWeather);
     this.ocean = createOcean(initialWeather, this.waveScale);
     this.scene.add(this.ocean.mesh);
 
     this.fx = new FxManager(this.scene);
 
     // Runtime state
-    this.mode = 'menu'; // 'menu' | 'captain' | 'pirate'
+    this.mode = 'menu';
     this.paused = false;
     this.time = 0;
+    this.cameraZoom = 1.0;
+    this.cameraShake = 0;
     this.missionEntities = new THREE.Group();
     this.scene.add(this.missionEntities);
 
@@ -58,7 +77,7 @@ export class GameEngine {
     this.aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2.5);
     this.aimPoint = new THREE.Vector3(0, 2.5, 60);
 
-    this.showcaseShip = null;
+    this.showcase = null;
     this.mission = null;
     this.hudAccumulator = 0;
     this.lastFrame = performance.now();
@@ -70,10 +89,18 @@ export class GameEngine {
 
   _bindInputs() {
     window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.setSize(w, h);
+      this.composer.setSize(w, h);
     });
+
+    window.addEventListener('wheel', (e) => {
+      if (this.mode === 'menu') return;
+      this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom + e.deltaY * 0.0008, 0.68, 1.45);
+    }, { passive: true });
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
@@ -124,13 +151,19 @@ export class GameEngine {
     if (this.callbacks.onPauseChange) this.callbacks.onPauseChange(this.paused);
   }
 
+  _addShake(amount) {
+    this.cameraShake = Math.min(2.2, this.cameraShake + amount);
+  }
+
   _clearMissionScene() {
     while (this.missionEntities.children.length > 0) {
       this.missionEntities.remove(this.missionEntities.children[0]);
     }
     this.fx.clear();
-    this.showcaseShip = null;
+    this.showcase = null;
     this.mission = null;
+    this.camera.fov = 52;
+    this.camera.updateProjectionMatrix();
   }
 
   _setupMenuShowcase(upgrades = { turrets: 2, barbedWire: 1, waterCannon: 1, hullArmor: 1 }) {
@@ -138,12 +171,26 @@ export class GameEngine {
     this.mode = 'menu';
     this.paused = false;
     this.weather = WEATHER_PRESETS.sunset;
-    this.waveScale = 1.05;
+    this.waveScale = 1.0;
     this.sky.applyWeather(this.weather);
     this.ocean.applyWeather(this.weather, this.waveScale);
 
-    this.showcaseShip = createCargoShip(upgrades, false, 1.0);
-    this.missionEntities.add(this.showcaseShip.root);
+    const ship = createCargoShip(upgrades, false, 1.0);
+    this.missionEntities.add(ship.root);
+
+    // Add 2 dramatic flanking pirate skiffs for the Title Screen showcase!
+    const sk1 = createPirateSkiff({ outboards: 2, grapples: 1 }, 'enemy');
+    const sk2 = createPirateSkiff({ outboards: 2 }, 'enemy');
+    this.missionEntities.add(sk1.root, sk2.root);
+
+    this.showcase = {
+      main: ship,
+      flankers: [
+        { model: sk1, offset: new THREE.Vector3(24, 0, -4), heading: 0.18 },
+        { model: sk2, offset: new THREE.Vector3(-28, 0, 10), heading: 0.34 }
+      ],
+      isSkiff: false
+    };
     this.sound.updateEngine(0, false, false);
   }
 
@@ -158,12 +205,13 @@ export class GameEngine {
 
     if (career.role === 'pirate') {
       const skiff = createPirateSkiff(career.upgrades, 'player');
-      skiff.root.scale.setScalar(2.4);
-      this.showcaseShip = { root: skiff.root, radarPivot: null, searchlights: [], isSkiff: true };
+      skiff.root.scale.setScalar(2.3);
       this.missionEntities.add(skiff.root);
+      this.showcase = { main: skiff, flankers: [], isSkiff: true };
     } else {
-      this.showcaseShip = createCargoShip(career.upgrades, false, 1.0);
-      this.missionEntities.add(this.showcaseShip.root);
+      const ship = createCargoShip(career.upgrades, false, 1.0);
+      this.missionEntities.add(ship.root);
+      this.showcase = { main: ship, flankers: [], isSkiff: false };
     }
     this.sound.updateEngine(0, false, false);
   }
@@ -173,6 +221,7 @@ export class GameEngine {
     this._clearMissionScene();
     this.mode = 'captain';
     this.paused = false;
+    this.cameraZoom = 1.0;
 
     const preset = WEATHER_PRESETS[contract.weather] || WEATHER_PRESETS.noon;
     this.weather = preset;
@@ -187,6 +236,10 @@ export class GameEngine {
     const port = createDestinationPort(contract.distance);
     this.missionEntities.add(port.root);
 
+    // Position camera immediately in dramatic 3/4 naval chase view
+    this.camera.position.set(24, 19, -36);
+    this.camera.lookAt(0, 5, 22);
+
     this.mission = {
       role: 'captain',
       contract,
@@ -194,7 +247,7 @@ export class GameEngine {
       ship: {
         model: shipModel,
         pos: new THREE.Vector3(0, 0, 0),
-        heading: 0, // 0 = +Z toward port
+        heading: 0,
         speed: stats.maxSpeed * 0.65,
         hp: Math.max(25, Math.min(stats.maxHp, career.hullHp)),
         maxHp: stats.maxHp,
@@ -205,7 +258,7 @@ export class GameEngine {
         flareCharges: stats.flareCharges,
         flareCooldown: 0,
         smokeTimer: 0,
-        wakeTimer: 0
+        sprayTimer: 0
       },
       port,
       skiffs: [],
@@ -216,7 +269,6 @@ export class GameEngine {
       ended: false
     };
 
-    // Spawn first skiff wave quickly so action starts within seconds
     this._spawnCaptainWave();
   }
 
@@ -225,6 +277,7 @@ export class GameEngine {
     this._clearMissionScene();
     this.mode = 'pirate';
     this.paused = false;
+    this.cameraZoom = 1.0;
 
     const preset = WEATHER_PRESETS[contract.weather] || WEATHER_PRESETS.sunset;
     this.weather = preset;
@@ -242,7 +295,6 @@ export class GameEngine {
     const port = createDestinationPort(contract.escapeDistance);
     this.missionEntities.add(port.root);
 
-    // Spawn Wingman Skiffs if owned
     const wingmen = [];
     for (let i = 0; i < stats.wingmanCount; i++) {
       const wmModel = createPirateSkiff({ outboards: 2, hmg: 2 }, 'wingman');
@@ -256,12 +308,15 @@ export class GameEngine {
         hp: 95,
         maxHp: 95,
         fireCooldown: 0.5 + Math.random(),
-        wakeTimer: 0,
+        sprayTimer: 0,
         side
       });
     }
 
     const targetStats = computeCaptainStats(contract.targetUpgrades);
+
+    this.camera.position.set(-46, 8.5, -50);
+    this.camera.lookAt(-12, 4, 25);
 
     this.mission = {
       role: 'pirate',
@@ -269,20 +324,20 @@ export class GameEngine {
       stats,
       player: {
         model: playerSkiff,
-        pos: new THREE.Vector3(-42, 0, -35),
-        heading: 0.25,
-        speed: stats.maxSpeed * 0.6,
+        pos: new THREE.Vector3(-38, 0, -34),
+        heading: 0.28,
+        speed: stats.maxSpeed * 0.65,
         knockbackVel: new THREE.Vector3(),
         hp: Math.max(20, Math.min(stats.maxHp, career.hullHp)),
         maxHp: stats.maxHp,
         fireCooldown: 0,
         rpgCooldown: 0,
-        wakeTimer: 0
+        sprayTimer: 0
       },
       target: {
         model: targetShipModel,
         stats: targetStats,
-        pos: new THREE.Vector3(0, 0, 55),
+        pos: new THREE.Vector3(0, 0, 52),
         heading: 0,
         speed: contract.targetSpeed,
         hp: contract.targetHp,
@@ -292,7 +347,7 @@ export class GameEngine {
         lradTimer: 0,
         suppressedTimer: 0,
         smokeTimer: 0,
-        wakeTimer: 0
+        sprayTimer: 0
       },
       wingmen,
       port,
@@ -329,7 +384,7 @@ export class GameEngine {
     dir.normalize();
     for (let i = 0; i < st.rpgSalvo; i++) {
       const spread = new THREE.Vector3((Math.random() - 0.5) * 0.06, 0.03, (Math.random() - 0.5) * 0.06);
-      const vel = dir.clone().add(spread).normalize().multiplyScalar(62);
+      const vel = dir.clone().add(spread).normalize().multiplyScalar(64);
       const origin = p.pos.clone().add(new THREE.Vector3(0, 2.0, 0));
       this.fx.spawnProjectile({
         origin,
@@ -339,6 +394,7 @@ export class GameEngine {
         damage: st.rpgDamage
       });
     }
+    this._addShake(0.45);
     this.sound.playRpgLaunch();
   }
 
@@ -351,10 +407,10 @@ export class GameEngine {
     for (let i = 0; i < count; i++) {
       if (m.skiffs.length >= m.contract.maxActiveSkiffs + 2) break;
       const side = (i % 2 === 0 ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1);
-      const angleOffset = (Math.random() - 0.5) * 0.9;
-      const spawnDist = 115 + Math.random() * 55;
+      const angleOffset = (Math.random() - 0.5) * 0.85;
+      const spawnDist = 110 + Math.random() * 55;
       const sx = m.ship.pos.x + side * spawnDist * Math.cos(angleOffset);
-      const sz = m.ship.pos.z + 45 + Math.random() * 85;
+      const sz = m.ship.pos.z + 45 + Math.random() * 80;
       const skiffModel = createPirateSkiff({ outboards: 2 }, 'enemy');
       this.missionEntities.add(skiffModel.root);
       const baseHp = Math.round(52 * m.contract.skiffHpScale);
@@ -371,7 +427,7 @@ export class GameEngine {
         fireCooldown: 1.2 + Math.random() * 1.5,
         rpgCooldown: 5 + Math.random() * 5,
         hasRpg: Math.random() < m.contract.skiffRpgChance,
-        wakeTimer: 0
+        sprayTimer: 0
       });
     }
   }
@@ -382,7 +438,6 @@ export class GameEngine {
 
     const sinH = Math.sin(heading);
     const cosH = Math.cos(heading);
-    // Project wave normal into ship's local forward/right axes
     const localForwardSlope = w.normalX * sinH + w.normalZ * cosH;
     const localRightSlope = w.normalX * cosH - w.normalZ * sinH;
 
@@ -400,12 +455,19 @@ export class GameEngine {
     }
   }
 
+  _applyCameraShake(dt) {
+    if (this.cameraShake > 0.01) {
+      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake * 0.9;
+      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
+      this.cameraShake = Math.max(0, this.cameraShake - dt * 3.8);
+    }
+  }
+
   _updateCaptain(dt) {
     const m = this.mission;
     const s = m.ship;
     const st = m.stats;
 
-    // Ship steering & throttle
     const fwdInput = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
                      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
     const turnInput = (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) -
@@ -418,45 +480,48 @@ export class GameEngine {
         : st.maxSpeed * 0.72;
     s.speed = THREE.MathUtils.lerp(s.speed, targetSpeed, dt * 1.4);
     s.heading += turnInput * st.turnRate * dt;
-    // Keep course generally north toward port (-60..+60 deg soft clamp)
     s.heading = THREE.MathUtils.clamp(s.heading, -1.05, 1.05);
 
     const fwd = new THREE.Vector3(Math.sin(s.heading), 0, Math.cos(s.heading));
+    const right = new THREE.Vector3(Math.cos(s.heading), 0, -Math.sin(s.heading));
     s.pos.addScaledVector(fwd, s.speed * dt);
     s.pos.x = THREE.MathUtils.clamp(s.pos.x, -160, 160);
 
-    this._applyBuoyancy(s.model.root, s.pos.x, s.pos.z, s.heading, 0.28, 0.42, 0.0);
+    this._applyBuoyancy(s.model.root, s.pos.x, s.pos.z, s.heading, 0.26, 0.38, 0.0);
 
-    // Spin radar & sweep night searchlights
     if (s.model.radarPivot) s.model.radarPivot.rotation.y += dt * 2.6;
+    if (s.model.wake) s.model.wake.tex.offset.y -= dt * (s.speed * 0.085);
     for (const sl of s.model.searchlights) {
       sl.pivot.rotation.y = Math.sin(this.time * 0.7 + sl.side) * 0.45;
     }
 
-    // Wake, bow spray, funnel exhaust, damage smoke
-    s.wakeTimer += dt;
-    if (s.wakeTimer > 0.12) {
-      s.wakeTimer = 0;
-      const stern = s.pos.clone().addScaledVector(fwd, -18);
-      this.fx.spawnWake(stern, fwd, 5.2, s.speed);
-      const bow = s.pos.clone().addScaledVector(fwd, 21);
-      this.fx.spawnBowSpray(bow, fwd, 1.1);
+    // Fine bow spray & funnel diesel exhaust
+    s.sprayTimer += dt;
+    if (s.sprayTimer > 0.1) {
+      s.sprayTimer = 0;
+      const bow = s.pos.clone().addScaledVector(fwd, 25);
+      this.fx.spawnBowSpray(bow, fwd, 1.05);
     }
     s.smokeTimer += dt;
-    if (s.smokeTimer > 0.22) {
+    if (s.smokeTimer > 0.24) {
       s.smokeTimer = 0;
       const funnelWorld = s.model.funnelOffset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), s.heading).add(s.pos);
-      this.fx.spawnSmokePuff(funnelWorld, 0.9, false);
+      this.fx.spawnSmokePuff(funnelWorld, 0.85, false);
       if (s.hp < s.maxHp * 0.55) {
         const dmgSpot = s.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 5.5, (Math.random() - 0.5) * 14));
-        this.fx.spawnSmokePuff(dmgSpot, 1.2, s.hp < s.maxHp * 0.3);
+        this.fx.spawnSmokePuff(dmgSpot, 1.15, s.hp < s.maxHp * 0.3);
       }
     }
 
-    // Camera follows behind & above ship, angled slightly toward aim
-    const camTargetPos = s.pos.clone().add(new THREE.Vector3(-Math.sin(s.heading) * 44, 26, -Math.cos(s.heading) * 44));
+    // Dramatic elevated 3/4 naval chase camera (starboard-aft quarter looking past containers & bow!)
+    const zScale = this.cameraZoom;
+    const camTargetPos = s.pos.clone()
+      .addScaledVector(fwd, -36 * zScale)
+      .addScaledVector(right, 24 * zScale)
+      .add(new THREE.Vector3(0, 19 * zScale, 0));
     this.camera.position.lerp(camTargetPos, 1 - Math.exp(-4.5 * dt));
-    const lookTarget = s.pos.clone().add(new THREE.Vector3(Math.sin(s.heading) * 20, 4, Math.cos(s.heading) * 20));
+    this._applyCameraShake(dt);
+    const lookTarget = s.pos.clone().addScaledVector(fwd, 24).add(new THREE.Vector3(0, 4.5, 0));
     this.camera.lookAt(lookTarget);
 
     this._updateAimPoint();
@@ -467,14 +532,12 @@ export class GameEngine {
       t.mount.getWorldPosition(worldPos);
       const dx = this.aimPoint.x - worldPos.x;
       const dz = this.aimPoint.z - worldPos.z;
-      const worldAngle = Math.atan2(dx, dz);
-      t.swivel.rotation.y = worldAngle - s.heading;
+      t.swivel.rotation.y = Math.atan2(dx, dz) - s.heading;
     }
 
     // Player primary fire (.50 cal turrets)
     s.turretCooldown = Math.max(0, s.turretCooldown - dt);
-    const firing = this.mouseDown || this.keys.has('Space');
-    if (firing && s.turretCooldown <= 0) {
+    if ((this.mouseDown || this.keys.has('Space')) && s.turretCooldown <= 0) {
       s.turretCooldown = 1 / st.turretFireRate;
       for (const t of s.model.turrets) {
         const muzzleWorld = t.muzzleOffset.clone();
@@ -482,22 +545,23 @@ export class GameEngine {
         const dir = this.aimPoint.clone().sub(muzzleWorld);
         dir.y = Math.max(-0.22, Math.min(0.15, dir.y / Math.max(1, dir.length())));
         dir.normalize();
-        dir.x += (Math.random() - 0.5) * 0.03;
-        dir.z += (Math.random() - 0.5) * 0.03;
+        dir.x += (Math.random() - 0.5) * 0.025;
+        dir.z += (Math.random() - 0.5) * 0.025;
         dir.normalize();
         this.fx.spawnMuzzleFlash(muzzleWorld);
         this.fx.spawnProjectile({
           origin: muzzleWorld,
-          velocity: dir.multiplyScalar(115),
+          velocity: dir.multiplyScalar(120),
           owner: 'player',
           type: 'bullet',
           damage: st.turretDamage
         });
       }
+      this._addShake(0.12);
       this.sound.playGunshot(true);
     }
 
-    // High-Pressure Water Cannon (Q or Right-Click)
+    // High-Pressure Water Cannon
     s.waterCooldown = Math.max(0, s.waterCooldown - dt);
     const waterActive = st.waterLevel > 0 && (this.rightMouseDown || this.keys.has('KeyQ'));
     if (waterActive && s.waterCooldown <= 0) {
@@ -506,7 +570,6 @@ export class GameEngine {
       for (const mon of s.model.waterMonitors) {
         const origin = new THREE.Vector3();
         mon.getWorldPosition(origin);
-        // Aim water jet toward closest skiff in range, or mouse cursor
         let targetPos = this.aimPoint;
         let closestDist = st.waterRange + 15;
         for (const sk of m.skiffs) {
@@ -520,7 +583,6 @@ export class GameEngine {
           this.fx.spawnWaterJet(origin, dir, 44);
         }
       }
-      // Apply physical knockback to skiffs inside waterRange
       for (const sk of m.skiffs) {
         const toSkiff = sk.pos.clone().sub(s.pos);
         toSkiff.y = 0;
@@ -548,7 +610,7 @@ export class GameEngine {
         const dir = nearest.pos.clone().sub(origin).normalize();
         this.fx.spawnProjectile({
           origin,
-          velocity: dir.multiplyScalar(105),
+          velocity: dir.multiplyScalar(108),
           owner: 'ally',
           type: 'bullet',
           damage: st.securityDamage
@@ -557,7 +619,6 @@ export class GameEngine {
       }
     }
 
-    // LRAD Acoustic Cannon pulse visual
     if (st.lradLevel > 0 && s.model.lradRing) {
       s.lradTimer = (s.lradTimer + dt) % 2.4;
       const p = s.lradTimer / 2.4;
@@ -567,19 +628,18 @@ export class GameEngine {
 
     s.flareCooldown = Math.max(0, s.flareCooldown - dt);
 
-    // Spawn subsequent pirate waves
     m.waveTimer -= dt;
     if (m.waveTimer <= 0 && m.waveIndex < m.contract.totalWaves) {
       this._spawnCaptainWave();
       m.waveTimer = 14 + Math.random() * 5;
     }
 
-    // Update Pirate Skiffs AI & Boarding
     let anyBoarding = false;
     for (let i = m.skiffs.length - 1; i >= 0; i--) {
       const sk = m.skiffs[i];
       if (sk.hp <= 0) {
-        this.fx.spawnExplosion(sk.pos, 1.0);
+        this.fx.spawnExplosion(sk.pos, 1.05);
+        this._addShake(0.65);
         this.sound.playExplosion();
         this.missionEntities.remove(sk.model.root);
         m.skiffs.splice(i, 1);
@@ -593,11 +653,9 @@ export class GameEngine {
       const inLrad = st.lradLevel > 0 && dist < st.lradRange;
       const slowFactor = inLrad ? (1 - st.lradSlow) : 1.0;
 
-      // Target a boarding point alongside the ship's port or starboard beam
-      const right = new THREE.Vector3(Math.cos(s.heading), 0, -Math.sin(s.heading));
       const weave = Math.sin(this.time * 2.2 + sk.weavePhase) * (dist > 32 ? 12 : 2);
       const goal = s.pos.clone()
-        .addScaledVector(right, sk.side * 9.5)
+        .addScaledVector(right, sk.side * 9.8)
         .addScaledVector(fwd, weave * 0.4);
 
       const toGoal = goal.sub(sk.pos);
@@ -613,20 +671,19 @@ export class GameEngine {
       sk.pos.addScaledVector(sk.knockbackVel, dt);
       sk.knockbackVel.multiplyScalar(Math.pow(0.88, dt * 60));
 
-      // Keep skiff outside solid hull core
-      if (dist < 9.2 && dist > 0.1) {
-        sk.pos.addScaledVector(toShip.normalize(), -(9.2 - dist));
+      if (dist < 9.5 && dist > 0.1) {
+        sk.pos.addScaledVector(toShip.normalize(), -(9.5 - dist));
       }
 
-      this._applyBuoyancy(sk.model.root, sk.pos.x, sk.pos.z, sk.heading, 0.72, 0.85, 0.1);
+      this._applyBuoyancy(sk.model.root, sk.pos.x, sk.pos.z, sk.heading, 0.72, 0.85, 0.08);
+      if (sk.model.wake) sk.model.wake.tex.offset.y -= dt * (moveSpeed * 0.14);
 
-      sk.wakeTimer += dt;
-      if (sk.wakeTimer > 0.1) {
-        sk.wakeTimer = 0;
-        this.fx.spawnWake(sk.pos.clone().addScaledVector(skFwd, -3.5), skFwd, 1.3, moveSpeed);
+      sk.sprayTimer += dt;
+      if (sk.sprayTimer > 0.12) {
+        sk.sprayTimer = 0;
+        this.fx.spawnBowSpray(sk.pos.clone().addScaledVector(skFwd, 4.4), skFwd, 0.55);
       }
 
-      // Skiff firing AKs / RPGs
       sk.fireCooldown -= dt;
       if (dist < 105 && sk.fireCooldown <= 0) {
         sk.fireCooldown = (inLrad ? 2.1 : 1.35) + Math.random() * 0.7;
@@ -636,7 +693,7 @@ export class GameEngine {
         aimDir.z += (Math.random() - 0.5) * err;
         this.fx.spawnProjectile({
           origin: sk.pos.clone().add(new THREE.Vector3(0, 1.7, 0)),
-          velocity: aimDir.normalize().multiplyScalar(82),
+          velocity: aimDir.normalize().multiplyScalar(84),
           owner: 'enemy',
           type: 'bullet',
           damage: 6
@@ -650,7 +707,7 @@ export class GameEngine {
           const aimDir = s.pos.clone().add(new THREE.Vector3(0, 5.5, 0)).sub(sk.pos).normalize();
           this.fx.spawnProjectile({
             origin: sk.pos.clone().add(new THREE.Vector3(0, 2.0, 0)),
-            velocity: aimDir.multiplyScalar(48),
+            velocity: aimDir.multiplyScalar(50),
             owner: 'enemy',
             type: 'rpg',
             damage: 24
@@ -659,7 +716,6 @@ export class GameEngine {
         }
       }
 
-      // Boarding attempt when hugging hull!
       if (dist < 16.5) {
         anyBoarding = true;
         const wireSlow = Math.max(0.2, 1 - st.wireBoardSlow);
@@ -674,13 +730,9 @@ export class GameEngine {
       }
     }
 
-    if (anyBoarding) {
-      this.sound.playBoardingAlarm();
-    } else {
-      m.boardingProgress = Math.max(0, m.boardingProgress - 6.5 * dt);
-    }
+    if (anyBoarding) this.sound.playBoardingAlarm();
+    else m.boardingProgress = Math.max(0, m.boardingProgress - 6.5 * dt);
 
-    // Update FX & projectile collisions
     this.fx.update(dt, sampleWave, this.time, this.waveScale, (pr) => {
       if (pr.owner === 'player' || pr.owner === 'ally') {
         for (const sk of m.skiffs) {
@@ -695,6 +747,7 @@ export class GameEngine {
         if (Math.hypot(dx, dz) < 12.5 && pr.mesh.position.y < 15) {
           const mitigated = pr.damage * (1 - st.damageReduction);
           s.hp = Math.max(0, s.hp - mitigated);
+          if (pr.type === 'rpg') this._addShake(0.8);
           this.sound.playHullHit();
           return true;
         }
@@ -704,7 +757,6 @@ export class GameEngine {
 
     this.sound.updateEngine(s.speed / st.maxSpeed, false, true);
 
-    // Check Victory / Defeat
     const distRemaining = Math.max(0, m.contract.distance - s.pos.z);
     if (distRemaining <= 0) {
       const cargoBonus = Math.round((s.hp / s.maxHp) * m.contract.basePayout * 0.35);
@@ -741,32 +793,30 @@ export class GameEngine {
     const t = m.target;
     const st = m.stats;
 
-    // Target Merchant Ship sails steadily toward its Port
     const tFwd = new THREE.Vector3(Math.sin(t.heading), 0, Math.cos(t.heading));
     const speedFactor = t.hp < t.maxHp * 0.35 ? 0.72 : 1.0;
     t.pos.addScaledVector(tFwd, t.speed * speedFactor * dt);
-    this._applyBuoyancy(t.model.root, t.pos.x, t.pos.z, t.heading, 0.25, 0.38, 0.0);
+    this._applyBuoyancy(t.model.root, t.pos.x, t.pos.z, t.heading, 0.25, 0.36, 0.0);
     if (t.model.radarPivot) t.model.radarPivot.rotation.y += dt * 2.4;
+    if (t.model.wake) t.model.wake.tex.offset.y -= dt * (t.speed * 0.085);
     for (const sl of t.model.searchlights) {
       sl.pivot.rotation.y = Math.sin(this.time * 0.8 + sl.side) * 0.5;
     }
 
-    t.wakeTimer += dt;
-    if (t.wakeTimer > 0.14) {
-      t.wakeTimer = 0;
-      this.fx.spawnWake(t.pos.clone().addScaledVector(tFwd, -18), tFwd, 5.4, t.speed);
+    t.sprayTimer += dt;
+    if (t.sprayTimer > 0.12) {
+      t.sprayTimer = 0;
+      this.fx.spawnBowSpray(t.pos.clone().addScaledVector(tFwd, 24), tFwd, 1.0);
     }
     t.smokeTimer += dt;
     if (t.smokeTimer > 0.25) {
       t.smokeTimer = 0;
-      const fw = t.model.funnelOffset.clone().add(t.pos);
-      this.fx.spawnSmokePuff(fw, 0.9, false);
+      this.fx.spawnSmokePuff(t.model.funnelOffset.clone().add(t.pos), 0.9, false);
       if (t.hp < t.maxHp * 0.6) {
-        this.fx.spawnSmokePuff(t.pos.clone().add(new THREE.Vector3(0, 6, 0)), 1.3, t.hp < t.maxHp * 0.35);
+        this.fx.spawnSmokePuff(t.pos.clone().add(new THREE.Vector3(0, 6, 0)), 1.25, t.hp < t.maxHp * 0.35);
       }
     }
 
-    // Player fast skiff controls
     const fwdInput = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
                      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
     const turnInput = (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) -
@@ -776,7 +826,7 @@ export class GameEngine {
     const inTargetLrad = t.stats.lradLevel > 0 && distToTarget < t.stats.lradRange;
     const lradMult = inTargetLrad ? (1 - t.stats.lradSlow) : 1.0;
 
-    const targetSpeed = (fwdInput > 0 ? st.maxSpeed : fwdInput < 0 ? st.maxSpeed * 0.2 : st.maxSpeed * 0.58) * lradMult;
+    const targetSpeed = (fwdInput > 0 ? st.maxSpeed : fwdInput < 0 ? st.maxSpeed * 0.2 : st.maxSpeed * 0.62) * lradMult;
     p.speed = THREE.MathUtils.lerp(p.speed, targetSpeed, dt * 3.0);
     p.heading += turnInput * st.turnRate * dt;
 
@@ -785,7 +835,6 @@ export class GameEngine {
     p.pos.addScaledVector(p.knockbackVel, dt);
     p.knockbackVel.multiplyScalar(Math.pow(0.86, dt * 60));
 
-    // Keep skiff outside ship solid hull
     const toTarget = t.pos.clone().sub(p.pos);
     toTarget.y = 0;
     const dNow = toTarget.length();
@@ -793,49 +842,53 @@ export class GameEngine {
       p.pos.addScaledVector(toTarget.normalize(), -(10.5 - dNow));
     }
 
-    this._applyBuoyancy(p.model.root, p.pos.x, p.pos.z, p.heading, 0.72, 0.85, 0.12);
+    this._applyBuoyancy(p.model.root, p.pos.x, p.pos.z, p.heading, 0.72, 0.85, 0.1);
+    if (p.model.wake) p.model.wake.tex.offset.y -= dt * (p.speed * 0.16);
 
-    p.wakeTimer += dt;
-    if (p.wakeTimer > 0.08) {
-      p.wakeTimer = 0;
-      this.fx.spawnWake(p.pos.clone().addScaledVector(pFwd, -3.5), pFwd, 1.3, p.speed);
-      if (p.speed > 18) this.fx.spawnBowSpray(p.pos.clone().addScaledVector(pFwd, 4.2), pFwd, 0.75);
+    p.sprayTimer += dt;
+    if (p.sprayTimer > 0.08 && p.speed > 12) {
+      p.sprayTimer = 0;
+      this.fx.spawnBowSpray(p.pos.clone().addScaledVector(pFwd, 4.6), pFwd, 0.72);
     }
 
-    // Dynamic chase camera behind skiff looking toward target ship
-    const camOffset = new THREE.Vector3(-Math.sin(p.heading) * 20, 12.5, -Math.cos(p.heading) * 20);
-    this.camera.position.lerp(p.pos.clone().add(camOffset), 1 - Math.exp(-5.5 * dt));
-    const lookBlend = p.pos.clone().lerp(t.pos, 0.42);
-    lookBlend.y = 4.5;
+    // Dynamic low, fast over-the-shoulder chase cam with speed FOV boost!
+    const desiredFov = 52 + Math.min(12, (p.speed / st.maxSpeed) * 10);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, desiredFov, dt * 3.5);
+    this.camera.updateProjectionMatrix();
+
+    const zScale = this.cameraZoom;
+    const camOffset = new THREE.Vector3(-Math.sin(p.heading) * 14.5 * zScale, 7.6 * zScale, -Math.cos(p.heading) * 14.5 * zScale);
+    this.camera.position.lerp(p.pos.clone().add(camOffset), 1 - Math.exp(-6.0 * dt));
+    this._applyCameraShake(dt);
+    const lookBlend = p.pos.clone().lerp(t.pos, 0.48);
+    lookBlend.y = 4.6;
     this.camera.lookAt(lookBlend);
 
     this._updateAimPoint();
 
-    // Swivel bow HMG toward aim
     const aimAngle = Math.atan2(this.aimPoint.x - p.pos.x, this.aimPoint.z - p.pos.z);
     p.model.gunPivot.rotation.y = aimAngle - p.heading;
 
-    // Player HMG primary fire
     p.fireCooldown = Math.max(0, p.fireCooldown - dt);
     p.rpgCooldown = Math.max(0, p.rpgCooldown - dt);
     if ((this.mouseDown || this.keys.has('Space')) && p.fireCooldown <= 0) {
       p.fireCooldown = 1 / st.fireRate;
-      const origin = p.pos.clone().add(new THREE.Vector3(0, 1.8, 0));
+      const origin = p.pos.clone().add(new THREE.Vector3(0, 1.9, 0));
       const dir = this.aimPoint.clone().sub(origin);
       dir.y = 0.06;
       dir.normalize();
       this.fx.spawnMuzzleFlash(origin);
       this.fx.spawnProjectile({
         origin,
-        velocity: dir.multiplyScalar(108),
+        velocity: dir.multiplyScalar(112),
         owner: 'player',
         type: 'bullet',
         damage: st.bulletDamage
       });
+      this._addShake(0.08);
       this.sound.playGunshot(false);
     }
 
-    // Wingman Skiffs AI
     let wingmenBoarding = 0;
     for (let i = m.wingmen.length - 1; i >= 0; i--) {
       const wm = m.wingmen[i];
@@ -849,14 +902,10 @@ export class GameEngine {
       const toG = goal.sub(wm.pos);
       wm.heading = Math.atan2(toG.x, toG.z);
       const wf = new THREE.Vector3(Math.sin(wm.heading), 0, Math.cos(wm.heading));
-      wm.pos.addScaledVector(wf, Math.min(25, Math.max(t.speed * 1.1, toG.length() * 1.2)) * dt);
+      const wSpeed = Math.min(25, Math.max(t.speed * 1.1, toG.length() * 1.2));
+      wm.pos.addScaledVector(wf, wSpeed * dt);
       this._applyBuoyancy(wm.model.root, wm.pos.x, wm.pos.z, wm.heading, 0.7, 0.8, 0.1);
-
-      wm.wakeTimer += dt;
-      if (wm.wakeTimer > 0.12) {
-        wm.wakeTimer = 0;
-        this.fx.spawnWake(wm.pos.clone().addScaledVector(wf, -3.2), wf, 1.1, 20);
-      }
+      if (wm.model.wake) wm.model.wake.tex.offset.y -= dt * (wSpeed * 0.14);
 
       const d = wm.pos.distanceTo(t.pos);
       if (d < 22) wingmenBoarding += 0.35;
@@ -866,7 +915,7 @@ export class GameEngine {
         const dir = t.pos.clone().add(new THREE.Vector3(0, 4, 0)).sub(wm.pos).normalize();
         this.fx.spawnProjectile({
           origin: wm.pos.clone().add(new THREE.Vector3(0, 1.7, 0)),
-          velocity: dir.multiplyScalar(92),
+          velocity: dir.multiplyScalar(94),
           owner: 'ally',
           type: 'bullet',
           damage: 8
@@ -874,11 +923,9 @@ export class GameEngine {
       }
     }
 
-    // Target Ship Defenses (Turrets, Water Cannons, LRAD)
     t.suppressedTimer = Math.max(0, t.suppressedTimer - dt);
     t.turretCooldown -= dt;
     if (t.turretCooldown <= 0 && t.suppressedTimer <= 0) {
-      // Pick closest hostile (player or wingman)
       let targetObj = p;
       let bestD = p.pos.distanceTo(t.pos);
       for (const wm of m.wingmen) {
@@ -895,7 +942,7 @@ export class GameEngine {
         dir.z += (Math.random() - 0.5) * 0.08;
         this.fx.spawnProjectile({
           origin,
-          velocity: dir.normalize().multiplyScalar(94),
+          velocity: dir.normalize().multiplyScalar(96),
           owner: 'enemy',
           type: 'bullet',
           damage: 7 + t.stats.securityLevel * 2
@@ -903,7 +950,6 @@ export class GameEngine {
       }
     }
 
-    // Target Water Cannons push player back if too close
     t.waterCooldown -= dt;
     if (t.stats.waterLevel > 0 && dNow < t.stats.waterRange && t.waterCooldown <= 0 && t.suppressedTimer <= 0) {
       t.waterCooldown = 0.22;
@@ -914,7 +960,6 @@ export class GameEngine {
       p.knockbackVel.addScaledVector(pushDir, t.stats.waterForce * 0.45 * (1 - st.knockbackResist));
     }
 
-    // Player Boarding / Capture Mechanic when hugging target hull!
     const boardingNow = dNow < 22;
     if (boardingNow) {
       const hullDmgBonus = 1 + (1 - t.hp / t.maxHp) * 0.8;
@@ -932,13 +977,13 @@ export class GameEngine {
       m.captureProgress = Math.max(0, m.captureProgress - 3.5 * dt);
     }
 
-    // Update FX & projectile collisions
     this.fx.update(dt, sampleWave, this.time, this.waveScale, (pr) => {
       if (pr.owner === 'player' || pr.owner === 'ally') {
         if (Math.hypot(pr.mesh.position.x - t.pos.x, pr.mesh.position.z - t.pos.z) < 13 && pr.mesh.position.y < 15) {
           t.hp = Math.max(10, t.hp - pr.damage);
           if (pr.type === 'rpg') {
-            t.suppressedTimer = 4.0; // RPG blasts temporarily stun ship defenses!
+            t.suppressedTimer = 4.0;
+            this._addShake(0.7);
             this.sound.playExplosion();
           } else {
             this.sound.playHullHit();
@@ -948,6 +993,7 @@ export class GameEngine {
       } else {
         if (pr.mesh.position.distanceTo(p.pos) < 3.6) {
           p.hp = Math.max(0, p.hp - pr.damage);
+          this._addShake(0.35);
           this.sound.playHullHit();
           return true;
         }
@@ -963,7 +1009,6 @@ export class GameEngine {
 
     this.sound.updateEngine(p.speed / st.maxSpeed, true, true);
 
-    // Check Pirate Victory / Defeat
     const targetDistToPort = Math.max(0, m.contract.escapeDistance - t.pos.z);
     if (m.captureProgress >= 100) {
       const intactBonus = Math.round((t.hp / t.maxHp) * m.contract.ransomPayout * 0.25);
@@ -1018,7 +1063,6 @@ export class GameEngine {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Range rings & crosshair
     ctx.strokeStyle = 'rgba(72, 214, 172, 0.25)';
     ctx.lineWidth = 1;
     for (const frac of [0.33, 0.66, 1.0]) {
@@ -1031,9 +1075,8 @@ export class GameEngine {
     ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
     ctx.stroke();
 
-    // Sweep beam
     const sweep = (this.time * 2.2) % (Math.PI * 2);
-    ctx.strokeStyle = 'rgba(72, 245, 192, 0.6)';
+    ctx.strokeStyle = 'rgba(72, 245, 192, 0.65)';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(sweep) * r, cy + Math.sin(sweep) * r);
@@ -1042,7 +1085,7 @@ export class GameEngine {
     const origin = this.mission.role === 'captain' ? this.mission.ship.pos : this.mission.player.pos;
     const plot = (pos, color, size = 3.5) => {
       const dx = (pos.x - origin.x) / range * r;
-      const dz = -(pos.z - origin.z) / range * r; // +Z is UP (North toward port)
+      const dz = -(pos.z - origin.z) / range * r;
       const dist = Math.hypot(dx, dz);
       const scale = dist > r - 4 ? (r - 4) / dist : 1;
       ctx.fillStyle = color;
@@ -1051,7 +1094,6 @@ export class GameEngine {
       ctx.fill();
     };
 
-    // Port beacon (cyan)
     plot(this.mission.port.root.position, '#38bdf8', 4.5);
 
     if (this.mission.role === 'captain') {
@@ -1061,7 +1103,6 @@ export class GameEngine {
       for (const wm of this.mission.wingmen) plot(wm.pos, '#4ade80', 3.0);
     }
 
-    // Center player blip
     ctx.fillStyle = '#4ade80';
     ctx.beginPath();
     ctx.arc(cx, cy, 4, 0, Math.PI * 2);
@@ -1121,17 +1162,26 @@ export class GameEngine {
     if (!this.paused) {
       this.time += dt;
 
-      if (this.mode === 'menu' && this.showcaseShip) {
-        this._applyBuoyancy(this.showcaseShip.root, 0, 0, 0.25, 0.3, 0.45, 0);
-        if (this.showcaseShip.radarPivot) this.showcaseShip.radarPivot.rotation.y += dt * 1.8;
-        const angle = this.time * 0.16;
-        const radius = this.showcaseShip.isSkiff ? 28 : 48;
+      if (this.mode === 'menu' && this.showcase) {
+        const main = this.showcase.main;
+        this._applyBuoyancy(main.root, 0, 0, 0.25, 0.28, 0.4, 0);
+        if (main.radarPivot) main.radarPivot.rotation.y += dt * 1.8;
+        if (main.wake) main.wake.tex.offset.y -= dt * 1.2;
+
+        for (const fl of this.showcase.flankers) {
+          const zBob = Math.sin(this.time * 0.9 + fl.offset.x) * 3;
+          this._applyBuoyancy(fl.model.root, fl.offset.x, fl.offset.z + zBob, fl.heading, 0.65, 0.75, 0.08);
+          if (fl.model.wake) fl.model.wake.tex.offset.y -= dt * 2.2;
+        }
+
+        const angle = 0.65 + this.time * 0.12;
+        const radius = this.showcase.isSkiff ? 26 : 52;
         this.camera.position.set(
           Math.sin(angle) * radius,
-          this.showcaseShip.isSkiff ? 12 : 17,
+          this.showcase.isSkiff ? 10.5 : 16.5,
           Math.cos(angle) * radius
         );
-        this.camera.lookAt(0, this.showcaseShip.isSkiff ? 2.5 : 6, 0);
+        this.camera.lookAt(0, this.showcase.isSkiff ? 2.5 : 6.5, 2);
         this.ocean.update(this.time, 0, 0);
         this.sky.update(this.time, this.camera.position);
       } else if (this.mode === 'captain' && this.mission && !this.mission.ended) {
@@ -1153,6 +1203,6 @@ export class GameEngine {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 }
