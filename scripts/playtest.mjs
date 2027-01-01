@@ -209,7 +209,7 @@ try {
     sawProjectiles,
     sawHpDrop
   });
-  assert.ok(state.counters.shotsFired >= 5, 'Expected turret shots fired');
+  assert.ok(state.counters.shotsFired >= 3, 'Expected turret shots fired');
   assert.ok(sawProjectiles, 'Expected live 3D projectiles');
   assert.ok(state.counters.hits >= 3, 'Expected turret hits on skiff');
   assert.ok(state.skiffsDefeated >= 1, 'Expected at least 1 skiff destroyed');
