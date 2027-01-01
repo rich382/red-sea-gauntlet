@@ -43,9 +43,9 @@ export class GameEngine {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.26, // crisp subtle strength
-      0.34, // tight radius
-      1.35  // strict HDR threshold: only emissive tracers, fireballs, flares, nav lights & peak sun glitter bloom
+      0.30, // crisp specular bloom on PBR metal and sun glitter
+      0.32, // tight radius
+      1.22  // HDR threshold keeps hull paint stable while catching chrome, glass, and tracers
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
