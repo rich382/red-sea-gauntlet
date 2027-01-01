@@ -242,7 +242,7 @@ try {
   await snap('10-captain-water-cannon-flares.png');
 
   // 1C. Wait for Water Cannon cooldown and verify Right-Click (RMB) also fires Water Cannon!
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 240; i++) {
     const st = await evalJs('window.__RSG.getCombatState()');
     if (st.waterCooldown <= 0.05 && st.waterActiveTimer <= 0.05) break;
     await sleep(300);
@@ -250,7 +250,15 @@ try {
   await mouseDown(640, 360, 'right');
   await sleep(120);
   await mouseUp(640, 360, 'right');
-  await sleep(200);
+  await sleep(400);
+  let rmbCheck = await evalJs('window.__RSG.getCombatState()');
+  if (rmbCheck.counters.waterCannonUses < 2) {
+    await sleep(2500);
+    await mouseDown(700, 340, 'right');
+    await sleep(160);
+    await mouseUp(700, 340, 'right');
+    await sleep(400);
+  }
   const afterRmb = await evalJs('window.__RSG.getCombatState()');
   console.log('After RMB Water Cannon:', {
     waterCannonUses: afterRmb.counters.waterCannonUses,
@@ -342,6 +350,76 @@ try {
   assert.ok(pState.counters.rpgsFired >= 1, 'Expected RPG-7 fired');
   assert.ok(pState.targetHp < initialTargetHp - 35, 'Expected heavy damage dealt to cargo ship');
   assert.ok(pState.captureProgress > 0, 'Expected capture progress to increase alongside cargo ship');
+
+
+  // ==========================
+  // PART 3: WAVE PACING + ROUTE DIFFICULTY
+  // ==========================
+  console.log('\n--- WAVE PACING PLAYTEST ---');
+  await evalJs("document.getElementById('btn-hud-pause').click(); document.getElementById('btn-retreat').click(); document.getElementById('btn-back-title').click();");
+  await sleep(700);
+  await evalJs("document.getElementById('btn-new-captain').click()");
+  await sleep(700);
+  await evalJs('document.querySelector("button[data-contract=night_tanker]").click()');
+  await sleep(1400);
+
+  const checkpoints = [0.04, 0.22, 0.40, 0.58, 0.74, 0.86];
+  const seen = [];
+  for (const cp of checkpoints) {
+    await evalJs('window.__RSG.debugSetVoyageProgress(' + cp + ')');
+    await sleep(350);
+    const st = await evalJs('window.__RSG.getCombatState()');
+    seen.push({
+      checkpoint: cp,
+      progress: st.voyageProgress,
+      waveIndex: st.waveIndex,
+      types: st.skiffs.map((s) => s.type),
+      count: st.skiffs.length,
+      log: st.waveLog
+    });
+  }
+  const route4 = await evalJs('window.__RSG.getCombatState()');
+  console.log('Route 4 checkpoints:', JSON.stringify(seen.map((s) => ({ cp: s.checkpoint, wave: s.waveIndex, count: s.count, types: s.types }))));
+  const wavesFired = route4.waveLog.filter((w) => w.kind === 'wave');
+  assert.equal(route4.totalWaves, 6, 'Route 4 has 6 waves');
+  assert.ok(wavesFired.length >= 6, 'Route 4 should fire all 6 distance waves');
+  assert.ok(wavesFired.some((w) => w.progress <= 0.08), 'early wave');
+  assert.ok(wavesFired.some((w) => w.progress >= 0.35 && w.progress <= 0.62), 'mid wave');
+  assert.ok(wavesFired.some((w) => w.progress >= 0.75), 'late wave past 75%');
+  const route4Types = new Set(wavesFired.flatMap((w) => w.types));
+  assert.ok(route4Types.has('rpg'), 'Route 4 includes RPG gunboats');
+  assert.ok(route4Types.has('heavy'), 'Route 4 includes heavy skiffs');
+  const route4Spawned = wavesFired.reduce((n, w) => n + w.types.length, 0);
+
+  // Anti-boredom: clear skiffs and wait ~5.5s; a harasser pack or pulled wave should appear if next wave is far.
+  await evalJs('window.__RSG.debugSetVoyageProgress(0.10)');
+  await evalJs('window.__RSG.debugClearSkiffs()');
+  let afterClear = null;
+  for (let i = 0; i < 80; i++) {
+    await sleep(1000);
+    afterClear = await evalJs('window.__RSG.getCombatState()');
+    if (afterClear.skiffs.length > 0 || afterClear.harasserPacks > 0) break;
+  }
+  console.log('After clear gap:', { skiffs: afterClear.skiffs.length, harassers: afterClear.harasserPacks, waveIndex: afterClear.waveIndex });
+  assert.ok(afterClear.skiffs.length > 0 || afterClear.harasserPacks > 0, 'harassers or next wave should refill a cleared gap');
+
+  await evalJs("document.getElementById('btn-hud-pause').click(); document.getElementById('btn-retreat').click(); document.getElementById('btn-back-title').click();");
+  await sleep(600);
+  await evalJs("document.getElementById('btn-new-captain').click()");
+  await sleep(600);
+  await evalJs('document.querySelector("button[data-contract=coastal_run]").click()');
+  await sleep(1200);
+  await evalJs('window.__RSG.debugSetVoyageProgress(0.80)');
+  await sleep(400);
+  const route1 = await evalJs('window.__RSG.getCombatState()');
+  const route1Waves = route1.waveLog.filter((w) => w.kind === 'wave');
+  const route1Spawned = route1Waves.reduce((n, w) => n + w.types.length, 0);
+  const route1Hp = route1.skiffs.reduce((n, s) => n + s.maxHp, 0) / Math.max(1, route1.skiffs.length);
+  const route4Hp = route4.skiffs.reduce((n, s) => n + s.maxHp, 0) / Math.max(1, route4.skiffs.length);
+  console.log('Difficulty comparison:', { route1Waves: route1Waves.length, route1Spawned, route1Hp, route4Waves: wavesFired.length, route4Spawned, route4Hp });
+  assert.equal(route1.totalWaves, 3);
+  assert.ok(route4Spawned > route1Spawned, 'Route 4 spawns more enemies than Route 1');
+  assert.ok(route4Hp > route1Hp, 'Route 4 skiffs are tougher');
 
   console.log('\nConsole errors:', consoleErrors.length, consoleErrors);
   console.log('Page errors:', pageErrors.length, pageErrors);

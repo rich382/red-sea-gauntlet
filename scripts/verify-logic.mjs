@@ -118,4 +118,27 @@ const resJs = await worker.fetch(new Request('https://example.com/' + jsMatch[0]
 assert.equal(resJs.status, 200);
 assert.match(resJs.headers.get('Content-Type') || '', /javascript/);
 
+
+// 7. Wave director schedules span the voyage and escalate by route
+for (const c of CAPTAIN_CONTRACTS) {
+  assert.ok(Array.isArray(c.waveSchedule) && c.waveSchedule.length === c.totalWaves, c.id + ' wave count');
+  assert.ok(c.waveSchedule[0].at <= 0.06, c.id + ' opening wave');
+  assert.ok(c.waveSchedule[c.waveSchedule.length - 1].at >= 0.75, c.id + ' late wave past 75%');
+  for (let i = 1; i < c.waveSchedule.length; i++) {
+    assert.ok(c.waveSchedule[i].at > c.waveSchedule[i - 1].at, c.id + ' waves increase');
+  }
+}
+assert.equal(CAPTAIN_CONTRACTS[0].waveSchedule.length, 3);
+assert.equal(CAPTAIN_CONTRACTS[1].waveSchedule.length, 4);
+assert.equal(CAPTAIN_CONTRACTS[2].waveSchedule.length, 5);
+assert.equal(CAPTAIN_CONTRACTS[3].waveSchedule.length, 6);
+const route1Units = CAPTAIN_CONTRACTS[0].waveSchedule.flatMap((w) => w.units);
+const route4Units = CAPTAIN_CONTRACTS[3].waveSchedule.flatMap((w) => w.units);
+assert.ok(route4Units.length > route1Units.length, 'Route 4 spawns more enemies');
+assert.ok(route4Units.includes('rpg') && route4Units.includes('heavy'), 'Route 4 includes RPG gunboats and heavy skiffs');
+assert.ok(CAPTAIN_CONTRACTS[3].enemyRpgDamage > CAPTAIN_CONTRACTS[0].enemyRpgDamage);
+assert.ok(CAPTAIN_CONTRACTS[3].boardingRate > CAPTAIN_CONTRACTS[0].boardingRate);
+assert.ok((PIRATE_CONTRACTS[2].escortCount || 0) >= 2);
+assert.ok((PIRATE_CONTRACTS[3].escortCount || 0) >= 2);
+
 console.log('ALL LOGIC & WORKER VERIFICATION CHECKS PASSED!');

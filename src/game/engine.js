@@ -357,14 +357,18 @@ export class GameEngine {
       port,
       skiffs: [],
       waveIndex: 0,
-      waveTimer: 2.5,
+      waveTimer: 0,
+      clearTimer: 0,
+      harasserPacks: 0,
+      pendingUnits: [],
+      waveLog: [],
       skiffsDefeated: 0,
       boardingProgress: 0,
       statsCounters: { shotsFired: 0, hits: 0, waterCannonUses: 0, flaresLaunched: 0, rpgsDeflected: 0 },
       ended: false
     };
 
-    this._spawnCaptainWave();
+    this._updateWaveDirector(0);
   }
 
   startPirateMission(career, contract) {
@@ -447,6 +451,9 @@ export class GameEngine {
       wingmen,
       port,
       captureProgress: 0,
+      escorts: [],
+      escortCalled: false,
+      escortTimer: 0,
       statsCounters: { shotsFired: 0, hits: 0, rpgsFired: 0 },
       ended: false
     };
@@ -545,37 +552,133 @@ export class GameEngine {
     return true;
   }
 
-  _spawnCaptainWave() {
-    const m = this.mission;
-    if (!m || m.waveIndex >= m.contract.totalWaves) return;
-    const count = m.contract.skiffsPerWave[m.waveIndex] || 3;
-    m.waveIndex += 1;
+  _archetypeStats(type, contract) {
+    const tier = contract.threatLevel || 1;
+    const hpTable = {
+      raider: [68, 92, 118, 142],
+      rusher: [56, 78, 98, 118],
+      rpg: [62, 88, 112, 138],
+      heavy: [90, 140, 190, 245],
+      scout: [48, 64, 82, 100]
+    };
+    const speedTable = {
+      raider: 23,
+      rusher: 32,
+      rpg: 18,
+      heavy: 19,
+      scout: 28
+    };
+    const hp = (hpTable[type] || hpTable.raider)[Math.min(3, tier - 1)];
+    const speed = (speedTable[type] || 23) + (contract.skiffSpeedBonus || 0);
+    return { hp, speed };
+  }
 
-    for (let i = 0; i < count; i++) {
-      if (m.skiffs.length >= m.contract.maxActiveSkiffs + 2) break;
-      const side = (i % 2 === 0 ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1);
-      const angleOffset = (Math.random() - 0.5) * 0.85;
-      const spawnDist = 110 + Math.random() * 55;
-      const sx = m.ship.pos.x + side * spawnDist * Math.cos(angleOffset);
-      const sz = m.ship.pos.z + 45 + Math.random() * 80;
-      const skiffModel = createPirateSkiff({ outboards: 2 }, 'enemy');
-      this.missionEntities.add(skiffModel.root);
-      const baseHp = Math.round(52 * m.contract.skiffHpScale);
-      m.skiffs.push({
-        model: skiffModel,
-        pos: new THREE.Vector3(sx, 0, sz),
-        heading: Math.atan2(m.ship.pos.x - sx, m.ship.pos.z - sz),
-        speed: 22 + Math.random() * 5,
-        knockbackVel: new THREE.Vector3(),
-        hp: baseHp,
-        maxHp: baseHp,
-        side,
-        weavePhase: Math.random() * Math.PI * 2,
-        fireCooldown: 1.2 + Math.random() * 1.5,
-        rpgCooldown: 5 + Math.random() * 5,
-        hasRpg: Math.random() < m.contract.skiffRpgChance,
-        sprayTimer: 0
+  _spawnSkiff(type, side, opts = {}) {
+    const m = this.mission;
+    const contract = m.contract;
+    const stats = this._archetypeStats(type, contract);
+    const spawnDist = (opts.spawnDist || 105) + Math.random() * 40;
+    const ahead = opts.ahead == null ? 40 + Math.random() * 55 : opts.ahead;
+    const sx = m.ship.pos.x + side * spawnDist;
+    const sz = m.ship.pos.z + ahead;
+    const visual = type === 'scout' ? 'raider' : type;
+    const skiffModel = createPirateSkiff({ outboards: type === 'rusher' || type === 'scout' ? 2 : 1 }, visual);
+    this.missionEntities.add(skiffModel.root);
+    m.skiffs.push({
+      model: skiffModel,
+      type,
+      pos: new THREE.Vector3(sx, 0, sz),
+      heading: Math.atan2(m.ship.pos.x - sx, m.ship.pos.z - sz),
+      speed: stats.speed,
+      knockbackVel: new THREE.Vector3(),
+      hp: stats.hp,
+      maxHp: stats.hp,
+      side,
+      weavePhase: Math.random() * Math.PI * 2,
+      fireCooldown: 0.8 + Math.random() * 1.1,
+      rpgCooldown: type === 'rpg' || type === 'heavy' ? 3.2 + Math.random() * 2 : 99,
+      rpgWindup: 0,
+      hasRpg: type === 'rpg' || type === 'heavy',
+      sprayTimer: 0,
+      orbitDir: side >= 0 ? 1 : -1
+    });
+  }
+
+  _spawnCaptainWave(wave, harasser = false) {
+    const m = this.mission;
+    if (!m || m.role !== 'captain') return;
+    const units = wave.units || ['raider', 'raider'];
+    const cap = (m.contract.maxActiveSkiffs || 3) + 1;
+    const leftover = [];
+    units.forEach((type, i) => {
+      if (m.skiffs.length >= cap) {
+        leftover.push(type);
+        return;
+      }
+      const side = i % 2 === 0 ? 1 : -1;
+      this._spawnSkiff(type, side, harasser ? { spawnDist: 80, ahead: 30 } : {});
+    });
+    if (leftover.length) m.pendingUnits.push(...leftover);
+    if (!harasser) {
+      m.waveIndex += 1;
+      const progress = m.ship.pos.z / m.contract.distance;
+      m.waveLog.push({
+        kind: 'wave',
+        wave: m.waveIndex,
+        progress: Number(progress.toFixed(3)),
+        types: units.slice(),
+        callout: wave.callout
       });
+      this._emitCallout(wave.callout || ('WAVE ' + m.waveIndex + '/' + m.contract.waveSchedule.length), 'amber');
+      this.sound.playWaveAlert();
+    } else {
+      m.harasserPacks += 1;
+      m.waveLog.push({
+        kind: 'harasser',
+        wave: m.waveIndex,
+        progress: Number((m.ship.pos.z / m.contract.distance).toFixed(3)),
+        types: units.slice()
+      });
+      this._emitCallout('HARASSER PAIR — FAST SCOUTS FLANKING!', 'warn');
+      this.sound.playWaveAlert();
+    }
+    this._emitHud();
+  }
+
+  _updateWaveDirector(dt) {
+    const m = this.mission;
+    if (!m || m.role !== 'captain' || m.ended) return;
+    const activeCap = (m.contract.maxActiveSkiffs || 3) + 1;
+    if (m.pendingUnits && m.pendingUnits.length && m.skiffs.length < activeCap) {
+      const type = m.pendingUnits.shift();
+      const side = m.skiffs.length % 2 === 0 ? 1 : -1;
+      this._spawnSkiff(type, side);
+    }
+
+    const schedule = m.contract.waveSchedule || [];
+    const progress = m.ship.pos.z / m.contract.distance;
+    while (m.waveIndex < schedule.length && progress + 1e-6 >= schedule[m.waveIndex].at) {
+      this._spawnCaptainWave(schedule[m.waveIndex], false);
+    }
+
+    if (m.skiffs.length === 0 && m.waveIndex > 0 && progress < 0.95) m.clearTimer += dt;
+    else m.clearTimer = 0;
+
+    const next = schedule[m.waveIndex];
+    const speed = Math.max(5, m.ship.speed);
+    const secondsToNext = next
+      ? Math.max(0, (next.at - progress) * m.contract.distance) / speed
+      : Infinity;
+
+    if (m.clearTimer >= 5 && secondsToNext > 10) {
+      if (next && secondsToNext <= 16) {
+        this._spawnCaptainWave(next, false);
+      } else {
+        const tier = m.contract.threatLevel || 1;
+        const units = tier >= 3 ? ['scout', 'rusher'] : ['scout', 'scout'];
+        this._spawnCaptainWave({ units }, true);
+      }
+      m.clearTimer = 0;
     }
   }
 
@@ -923,11 +1026,7 @@ export class GameEngine {
     s.flareCooldown = Math.max(0, s.flareCooldown - dt);
     s.flareActiveTimer = Math.max(0, s.flareActiveTimer - dt);
 
-    m.waveTimer -= dt;
-    if (m.waveTimer <= 0 && m.waveIndex < m.contract.totalWaves) {
-      this._spawnCaptainWave();
-      m.waveTimer = 14 + Math.random() * 5;
-    }
+    this._updateWaveDirector(dt);
 
     let anyBoarding = false;
     for (let i = m.skiffs.length - 1; i >= 0; i--) {
@@ -950,10 +1049,39 @@ export class GameEngine {
       const inLrad = st.lradLevel > 0 && dist < st.lradRange;
       const slowFactor = inLrad ? (1 - st.lradSlow) : 1.0;
 
-      const weave = Math.sin(this.time * 2.2 + sk.weavePhase) * (dist > 32 ? 12 : 2);
-      const goal = s.pos.clone()
-        .addScaledVector(right, sk.side * 9.8)
-        .addScaledVector(fwd, weave * 0.4);
+      const type = sk.type || 'raider';
+      let goal;
+      if (type === 'rpg') {
+        // Stand off at medium range and orbit the ship.
+        const orbitR = 72;
+        const tangent = new THREE.Vector3(-toShip.z, 0, toShip.x).normalize();
+        if (dist > 92) {
+          goal = s.pos.clone().addScaledVector(right, sk.side * 58);
+        } else if (dist < 54) {
+          goal = sk.pos.clone().addScaledVector(toShip, -28).addScaledVector(tangent, sk.orbitDir * 18);
+        } else {
+          goal = sk.pos.clone().addScaledVector(tangent, sk.orbitDir * 26);
+          const radial = sk.pos.clone().sub(s.pos);
+          radial.y = 0;
+          if (radial.length() > 1) {
+            radial.setLength(orbitR);
+            goal.lerp(s.pos.clone().add(radial), 0.35);
+          }
+        }
+      } else if (type === 'rusher') {
+        goal = s.pos.clone().addScaledVector(right, sk.side * 8.2);
+      } else if (type === 'heavy') {
+        const weave = Math.sin(this.time * 1.3 + sk.weavePhase) * (dist > 36 ? 6 : 1.5);
+        goal = s.pos.clone()
+          .addScaledVector(right, sk.side * 12)
+          .addScaledVector(fwd, weave * 0.3);
+      } else {
+        const weaveAmp = type === 'scout' ? 16 : 13;
+        const weave = Math.sin(this.time * (type === 'scout' ? 3.1 : 2.4) + sk.weavePhase) * (dist > 28 ? weaveAmp : 3);
+        goal = s.pos.clone()
+          .addScaledVector(right, sk.side * 9.8)
+          .addScaledVector(fwd, weave);
+      }
 
       const toGoal = goal.sub(sk.pos);
       const desiredHeading = Math.atan2(toGoal.x, toGoal.z);
@@ -963,7 +1091,9 @@ export class GameEngine {
       sk.heading += THREE.MathUtils.clamp(diff, -2.4 * dt, 2.4 * dt);
 
       const skFwd = new THREE.Vector3(Math.sin(sk.heading), 0, Math.cos(sk.heading));
-      const moveSpeed = (dist < 14 ? Math.max(s.speed * 1.05, 14) : sk.speed) * slowFactor;
+      let moveSpeed = (dist < 14 ? Math.max(s.speed * 1.05, 14) : sk.speed) * slowFactor;
+      if (sk.type === 'rusher' && dist > 16) moveSpeed *= 1.12;
+      if (sk.type === 'rpg' && dist < 90 && dist > 55) moveSpeed *= 0.82;
       sk.pos.addScaledVector(skFwd, moveSpeed * dt);
       sk.pos.addScaledVector(sk.knockbackVel, dt);
       sk.knockbackVel.multiplyScalar(Math.pow(0.88, dt * 60));
@@ -982,8 +1112,11 @@ export class GameEngine {
       }
 
       sk.fireCooldown -= dt;
-      if (dist < 105 && sk.fireCooldown <= 0) {
-        sk.fireCooldown = (inLrad ? 2.1 : 1.35) + Math.random() * 0.7;
+      const fireRange = sk.type === 'rpg' ? 120 : 110;
+      if (dist < fireRange && sk.fireCooldown <= 0) {
+        const cadence = m.contract.enemyFireInterval || 1.4;
+        const heavyMult = sk.type === 'heavy' ? 0.72 : sk.type === 'rpg' ? 1.25 : 1;
+        sk.fireCooldown = (inLrad ? cadence + 0.7 : cadence) * heavyMult + Math.random() * 0.45;
         const aimDir = s.pos.clone().add(new THREE.Vector3(0, 4.5, 0)).sub(sk.pos).normalize();
         const err = inLrad ? 0.16 : 0.08;
         aimDir.x += (Math.random() - 0.5) * err;
@@ -993,23 +1126,32 @@ export class GameEngine {
           velocity: aimDir.normalize().multiplyScalar(84),
           owner: 'enemy',
           type: 'bullet',
-          damage: 6
+          damage: (m.contract.enemyBulletDamage || 6) * (sk.type === 'heavy' ? 1.35 : 1)
         });
       }
 
       if (sk.hasRpg) {
-        sk.rpgCooldown -= dt;
-        if (dist > 34 && dist < 115 && sk.rpgCooldown <= 0) {
-          sk.rpgCooldown = 7.5 + Math.random() * 4;
-          const aimDir = s.pos.clone().add(new THREE.Vector3(0, 5.5, 0)).sub(sk.pos).normalize();
-          this.fx.spawnProjectile({
-            origin: sk.pos.clone().add(new THREE.Vector3(0, 2.0, 0)),
-            velocity: aimDir.multiplyScalar(50),
-            owner: 'enemy',
-            type: 'rpg',
-            damage: 24
-          });
-          this.sound.playRpgLaunch();
+        if (sk.rpgWindup > 0) {
+          sk.rpgWindup -= dt;
+          if (sk.rpgWindup <= 0) {
+            const aimDir = s.pos.clone().add(new THREE.Vector3(0, 5.5, 0)).sub(sk.pos).normalize();
+            this.fx.spawnProjectile({
+              origin: sk.pos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+              velocity: aimDir.multiplyScalar(52),
+              owner: 'enemy',
+              type: 'rpg',
+              damage: m.contract.enemyRpgDamage || 24
+            });
+            this.sound.playRpgLaunch();
+            sk.rpgCooldown = (sk.type === 'heavy' ? 8.5 : 6.4) + Math.random() * 2.2;
+          }
+        } else {
+          sk.rpgCooldown -= dt;
+          if (dist > 32 && dist < 125 && sk.rpgCooldown <= 0) {
+            sk.rpgWindup = 1.35;
+            this._emitCallout('RPG INCOMING — DEPLOY FLARES!', 'warn');
+            this.sound.playWaveAlert();
+          }
         }
       }
 
@@ -1017,7 +1159,8 @@ export class GameEngine {
         anyBoarding = true;
         const wireSlow = Math.max(0.2, 1 - st.wireBoardSlow);
         const secSlow = Math.max(0.35, 1 - st.securityLevel * 0.18);
-        m.boardingProgress = Math.min(100, m.boardingProgress + 7.2 * wireSlow * secSlow * dt);
+        const rushMult = sk.type === 'rusher' ? 1.75 : sk.type === 'heavy' ? 1.2 : 1;
+        m.boardingProgress = Math.min(100, m.boardingProgress + (m.contract.boardingRate || 7.2) * rushMult * wireSlow * secSlow * dt);
         if (st.wireDps > 0) {
           sk.hp -= st.wireDps * dt;
           if (Math.random() < 0.25) {
@@ -1269,6 +1412,68 @@ export class GameEngine {
       }
     }
 
+    const escortCount = m.contract.escortCount || 0;
+    if (escortCount > 0 && !m.escortCalled) {
+      m.escortTimer += dt;
+      if (m.escortTimer > 14 || dNow < 48 || m.captureProgress > 8) {
+        m.escortCalled = true;
+        for (let i = 0; i < escortCount; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const model = createPirateSkiff({ outboards: 2 }, 'escort');
+          this.missionEntities.add(model.root);
+          const hp = m.contract.escortHp || 120;
+          m.escorts.push({
+            model,
+            pos: t.pos.clone().add(new THREE.Vector3(side * (28 + i * 8), 0, -36 - i * 10)),
+            heading: 0,
+            hp,
+            maxHp: hp,
+            fireCooldown: 0.6 + i * 0.3,
+            sprayTimer: 0
+          });
+        }
+        this._emitCallout('ESCORT PATROL GUNBOATS INBOUND!', 'warn');
+        this.sound.playWaveAlert();
+      }
+    }
+
+    for (let i = m.escorts.length - 1; i >= 0; i--) {
+      const es = m.escorts[i];
+      if (es.hp <= 0) {
+        this.fx.spawnExplosion(es.pos, 1.0);
+        this.missionEntities.remove(es.model.root);
+        m.escorts.splice(i, 1);
+        this._emitCallout('ESCORT GUNBOAT SUNK!', 'green');
+        continue;
+      }
+      const toPlayer = p.pos.clone().sub(es.pos);
+      toPlayer.y = 0;
+      const ed = toPlayer.length();
+      const desired = Math.atan2(toPlayer.x, toPlayer.z);
+      let diff = desired - es.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      es.heading += THREE.MathUtils.clamp(diff, -2.2 * dt, 2.2 * dt);
+      const ef = new THREE.Vector3(Math.sin(es.heading), 0, Math.cos(es.heading));
+      const chase = ed > 16 ? 26 : 12;
+      es.pos.addScaledVector(ef, chase * dt);
+      this._applyBuoyancy(es.model.root, es.pos.x, es.pos.z, es.heading, 0.7, 0.8, 0.12);
+      es.fireCooldown -= dt;
+      if (ed < 95 && es.fireCooldown <= 0) {
+        es.fireCooldown = 0.85 + Math.random() * 0.4;
+        const dir = p.pos.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(es.pos).normalize();
+        dir.x += (Math.random() - 0.5) * 0.06;
+        dir.z += (Math.random() - 0.5) * 0.06;
+        this.fx.spawnProjectile({
+          origin: es.pos.clone().add(new THREE.Vector3(0, 1.7, 0)),
+          velocity: dir.normalize().multiplyScalar(100),
+          owner: 'enemy',
+          type: 'bullet',
+          damage: m.contract.escortDamage || 10
+        });
+      }
+    }
+
     t.suppressedTimer = Math.max(0, t.suppressedTimer - dt);
     t.turretCooldown -= dt;
     if (t.turretCooldown <= 0 && t.suppressedTimer <= 0) {
@@ -1279,7 +1484,8 @@ export class GameEngine {
         if (wd < bestD * 0.95) { bestD = wd; targetObj = wm; }
       }
       if (bestD < 130) {
-        t.turretCooldown = Math.max(0.45, 1.55 - t.stats.turretCount * 0.22);
+        const tier = m.contract.threatLevel || 1;
+        t.turretCooldown = Math.max(0.32, (tier >= 3 ? 1.15 : 1.55) - t.stats.turretCount * 0.18);
         const tur = t.model.turrets[Math.floor(Math.random() * t.model.turrets.length)];
         const origin = new THREE.Vector3();
         tur.mount.getWorldPosition(origin);
@@ -1291,7 +1497,7 @@ export class GameEngine {
           velocity: dir.normalize().multiplyScalar(96),
           owner: 'enemy',
           type: 'bullet',
-          damage: 7 + t.stats.securityLevel * 2
+          damage: (m.contract.threatLevel >= 4 ? 13 : m.contract.threatLevel >= 3 ? 11 : 7) + t.stats.securityLevel * 2
         });
       }
     }
@@ -1303,7 +1509,8 @@ export class GameEngine {
       pushDir.y = 0;
       pushDir.normalize();
       this.fx.spawnWaterJet(t.pos.clone().add(new THREE.Vector3(0, 5.5, 0)), pushDir, 38);
-      p.knockbackVel.addScaledVector(pushDir, t.stats.waterForce * 0.45 * (1 - st.knockbackResist));
+      const waterMult = (m.contract.threatLevel || 1) >= 3 ? 0.85 : 0.45;
+      p.knockbackVel.addScaledVector(pushDir, t.stats.waterForce * waterMult * (1 - st.knockbackResist));
     }
 
     const boardingNow = dNow < 22;
@@ -1325,6 +1532,12 @@ export class GameEngine {
 
     this.fx.update(dt, sampleWave, this.time, this.waveScale, (pr) => {
       if (pr.owner === 'player' || pr.owner === 'ally') {
+        for (const es of m.escorts) {
+          if (pr.mesh.position.distanceTo(es.pos) < 5.4) {
+            es.hp -= pr.damage;
+            return true;
+          }
+        }
         const tCenter = new THREE.Vector3(t.pos.x, t.model.root.position.y + 4.0, t.pos.z);
         const closest = this._closestPointOnSegment(pr.prevPos, pr.mesh.position, tCenter);
         if (Math.hypot(closest.x - t.pos.x, closest.z - t.pos.z) < 15.5 && closest.y < 16) {
@@ -1470,6 +1683,7 @@ export class GameEngine {
     } else {
       plot(this.mission.target.pos, '#f59e0b', 5.0);
       for (const wm of this.mission.wingmen) plot(wm.pos, '#4ade80', 3.0);
+      for (const es of this.mission.escorts || []) plot(es.pos, '#f97316', 3.5);
     }
 
     ctx.fillStyle = '#4ade80';
@@ -1495,6 +1709,8 @@ export class GameEngine {
         meterDanger: m.boardingProgress > 40,
         activeThreats: m.skiffs.length,
         skiffsDefeated: m.skiffsDefeated,
+        waveIndex: m.waveIndex,
+        totalWaves: (m.contract.waveSchedule || []).length,
         flareCharges: s.flareCharges,
         flareCooldown: s.flareCooldown,
         flareCooldownMax: s.flareCooldownMax || m.stats.flareCooldown,

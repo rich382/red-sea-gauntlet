@@ -785,7 +785,13 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
 
 export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
   const root = new THREE.Group();
-  const accent = variant === 'player' ? '#1d6b78' : variant === 'wingman' ? '#2c6b4f' : '#8a3a2a';
+  const accent = variant === 'player' ? '#1d6b78'
+    : variant === 'wingman' ? '#2c6b4f'
+    : variant === 'rusher' ? '#d97706'
+    : variant === 'rpg' ? '#3f6212'
+    : variant === 'heavy' ? '#1f2933'
+    : variant === 'escort' ? '#1e3a5f'
+    : '#8a3a2a';
   const hullMat = getPangaHullMaterial(accent);
   const deckWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b5640, roughness: 0.82 });
   const gunwaleMat = new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.55, metalness: 0.35 });
@@ -888,6 +894,41 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
 
   const wake = createWakeRibbon(6.8, 22, -3.7);
   root.add(wake.mesh);
+
+  // Archetype silhouettes so raiders, rushers, RPG gunboats, heavies and escorts read at a glance.
+  if (variant === 'rusher') {
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.45 });
+    for (const side of [-1, 1]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 4.6), stripeMat);
+      stripe.position.set(side * 1.34, 1.18, -0.1);
+      root.add(stripe);
+    }
+  } else if (variant === 'rpg') {
+    const tubeMat = new THREE.MeshStandardMaterial({ color: 0x3a4630, roughness: 0.4, metalness: 0.55 });
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.3, 8), tubeMat);
+    tube.rotation.x = Math.PI / 2.4;
+    tube.position.set(0.55, 2.05, -0.15);
+    const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.38, 8), new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.4 }));
+    warhead.rotation.x = Math.PI / 2.4;
+    warhead.position.set(0.55, 2.55, 0.85);
+    root.add(tube, warhead);
+  } else if (variant === 'heavy') {
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.42, metalness: 0.78 });
+    for (const side of [-1, 1]) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 5.4), plateMat);
+      plate.position.set(side * 1.42, 1.05, -0.15);
+      root.add(plate);
+    }
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.7, 0.12), plateMat);
+    shield.position.set(0, 2.15, 2.35);
+    root.add(shield);
+    root.scale.setScalar(1.18);
+  } else if (variant === 'escort') {
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.4 });
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.18, 0.7), bandMat);
+    band.position.set(0, 1.28, 0.4);
+    root.add(band);
+  }
 
   return { root, gunPivot, wake };
 }

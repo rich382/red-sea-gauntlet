@@ -18,6 +18,16 @@ export const CAPTAIN_CONTRACTS = [
     skiffsPerWave: [2, 2, 3],
     skiffRpgChance: 0.15,
     skiffHpScale: 1.0,
+    enemyBulletDamage: 5,
+    enemyRpgDamage: 18,
+    enemyFireInterval: 1.7,
+    boardingRate: 6.2,
+    skiffSpeedBonus: 0,
+    waveSchedule: [
+      { at: 0.0, units: ['raider', 'raider'], callout: 'WAVE 1/3 — SCOUT SKIFFS INBOUND!' },
+      { at: 0.40, units: ['raider', 'rusher', 'rusher'], callout: 'WAVE 2/3 — BOARDING RUSHERS CLOSING!' },
+      { at: 0.78, units: ['raider', 'rpg', 'rusher'], callout: 'WAVE 3/3 — RPG SKIFF SPOTTED!' }
+    ],
     waveHeightScale: 0.9,
     description: 'Calm seas and bright visibility. Lightly armed scouts will probe your hull.'
   },
@@ -37,6 +47,17 @@ export const CAPTAIN_CONTRACTS = [
     skiffsPerWave: [2, 3, 3, 4],
     skiffRpgChance: 0.35,
     skiffHpScale: 1.2,
+    enemyBulletDamage: 7,
+    enemyRpgDamage: 26,
+    enemyFireInterval: 1.45,
+    boardingRate: 8.0,
+    skiffSpeedBonus: 2,
+    waveSchedule: [
+      { at: 0.04, units: ['raider', 'raider'], callout: 'WAVE 1/4 — CONTACT PORT BOW!' },
+      { at: 0.28, units: ['rusher', 'rusher', 'raider'], callout: 'WAVE 2/4 — PORT & STARBOARD PINCER!' },
+      { at: 0.54, units: ['rpg', 'raider', 'rusher'], callout: 'WAVE 3/4 — RPG GUNBOAT SPOTTED!' },
+      { at: 0.80, units: ['rpg', 'rusher', 'rusher', 'raider'], callout: 'WAVE 4/4 — FINAL AMBUSH — PORT CHANNEL AHEAD!' }
+    ],
     waveHeightScale: 1.1,
     description: 'Golden-hour glare masks fast flanking skiffs. Expect coordinated RPG volleys and boarding runs.'
   },
@@ -56,6 +77,19 @@ export const CAPTAIN_CONTRACTS = [
     skiffsPerWave: [3, 3, 4, 4, 5],
     skiffRpgChance: 0.55,
     skiffHpScale: 1.45,
+    enemyBulletDamage: 9,
+    enemyRpgDamage: 34,
+    enemyFireInterval: 1.2,
+    boardingRate: 10.0,
+    skiffSpeedBonus: 3.5,
+    escortCount: 0,
+    waveSchedule: [
+      { at: 0.04, units: ['raider', 'rusher', 'rusher'], callout: 'WAVE 1/5 — BOARDING RUSH FROM BOTH BEAMS!' },
+      { at: 0.22, units: ['rpg', 'raider', 'rusher'], callout: 'WAVE 2/5 — RPG GUNBOAT SPOTTED!' },
+      { at: 0.42, units: ['heavy', 'rusher', 'rusher'], callout: 'WAVE 3/5 — ARMORED HEAVY SKIFF INBOUND!' },
+      { at: 0.62, units: ['rpg', 'rpg', 'raider', 'rusher'], callout: 'WAVE 4/5 — TWIN RPG GUNBOATS!' },
+      { at: 0.82, units: ['heavy', 'rpg', 'rusher', 'rusher'], callout: 'WAVE 5/5 — FINAL AMBUSH — PORT CHANNEL AHEAD!' }
+    ],
     waveHeightScale: 1.55,
     description: 'Rolling storm swells pitch your deck while veteran pirate packs rush from both beams.'
   },
@@ -75,6 +109,19 @@ export const CAPTAIN_CONTRACTS = [
     skiffsPerWave: [3, 4, 4, 5, 5, 6],
     skiffRpgChance: 0.72,
     skiffHpScale: 1.75,
+    enemyBulletDamage: 12,
+    enemyRpgDamage: 42,
+    enemyFireInterval: 1.0,
+    boardingRate: 12.5,
+    skiffSpeedBonus: 5,
+    waveSchedule: [
+      { at: 0.04, units: ['raider', 'rusher', 'rusher'], callout: 'WAVE 1/6 — NIGHT CONTACT, BOTH BEAMS!' },
+      { at: 0.20, units: ['rpg', 'rusher', 'rusher', 'raider'], callout: 'WAVE 2/6 — PORT & STARBOARD PINCER!' },
+      { at: 0.38, units: ['heavy', 'rpg', 'rusher', 'rusher'], callout: 'WAVE 3/6 — ARMORED HEAVY SKIFF INBOUND!' },
+      { at: 0.56, units: ['rpg', 'rpg', 'heavy', 'raider'], callout: 'WAVE 4/6 — RPG BARRAGE!' },
+      { at: 0.72, units: ['heavy', 'rusher', 'rusher', 'rpg', 'raider'], callout: 'WAVE 5/6 — BOARDING SWARM!' },
+      { at: 0.86, units: ['heavy', 'heavy', 'rpg', 'rpg', 'rusher'], callout: 'WAVE 6/6 — FINAL GAUNTLET — PORT CHANNEL AHEAD!' }
+    ],
     waveHeightScale: 1.3,
     description: 'Pitch-dark ocean lit by moonlight and your bridge searchlights. Relentless veteran assault craft.'
   }
@@ -153,6 +200,9 @@ export const PIRATE_CONTRACTS = [
       hullArmor: 2
     },
     captureTimeBase: 16,
+    escortCount: 2,
+    escortHp: 120,
+    escortDamage: 11,
     waveHeightScale: 1.5,
     description: 'Private security contractors, twin water cannons, and LRAD. Bring RPGs and wingman skiffs.'
   },
@@ -178,6 +228,9 @@ export const PIRATE_CONTRACTS = [
       hullArmor: 3
     },
     captureTimeBase: 19,
+    escortCount: 3,
+    escortHp: 150,
+    escortDamage: 14,
     waveHeightScale: 1.3,
     description: 'Searchlights, quad .50 cal turrets, razor wire, and heavy water jets. The ultimate ransom prize.'
   }

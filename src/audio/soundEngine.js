@@ -141,6 +141,25 @@ export class SoundEngine {
     osc.stop(now + 0.09);
   }
 
+  playWaveAlert() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'square';
+      const t = now + i * 0.18;
+      osc.frequency.setValueAtTime(i === 0 ? 620 : 820, t);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    }
+  }
+
   playRpgLaunch() {
     if (!this.ctx || this.muted || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;

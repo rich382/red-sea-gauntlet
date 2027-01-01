@@ -281,7 +281,7 @@ function updateHud(data) {
   if (priBtn) priBtn.classList.toggle('firing', !!data.firingPrimary);
 
   if (data.role === 'captain') {
-    $('hud-extra-stat').textContent = `SKIFFS: ${data.activeThreats} (REPELLED: ${data.skiffsDefeated})`;
+    $('hud-extra-stat').textContent = `WAVE ${Math.max(1, data.waveIndex || 1)}/${data.totalWaves || 1} • SKIFFS: ${data.activeThreats} (REPELLED: ${data.skiffsDefeated})`;
     const wActive = data.waterActiveTimer > 0.05;
     const wCd = data.waterCooldown > 0.1;
     $('ab-secondary').textContent = wActive
@@ -572,6 +572,20 @@ window.__RSG = {
     return !gl.isContextLost();
   },
   getState: () => ({ mode: engine.mode, career: currentCareer }),
+  debugSetVoyageProgress: (progress) => {
+    const mission = engine.mission;
+    if (!mission || mission.role !== 'captain') return false;
+    mission.ship.pos.z = mission.contract.distance * Math.max(0, Math.min(0.98, progress));
+    engine._updateWaveDirector(0);
+    return true;
+  },
+  debugClearSkiffs: () => {
+    const mission = engine.mission;
+    if (!mission || mission.role !== 'captain') return false;
+    for (const sk of mission.skiffs) engine.missionEntities.remove(sk.model.root);
+    mission.skiffs.length = 0;
+    return true;
+  },
   getCombatState: () => {
     const m = engine.mission;
     if (!m) return null;
@@ -581,6 +595,16 @@ window.__RSG = {
         shipPos: m.ship.pos.toArray(),
         shipHp: m.ship.hp,
         skiffsDefeated: m.skiffsDefeated,
+        waveIndex: m.waveIndex,
+        totalWaves: (m.contract.waveSchedule || []).length,
+        voyageProgress: Number((m.ship.pos.z / m.contract.distance).toFixed(3)),
+        waveLog: (m.waveLog || []).map((w) => ({ ...w })),
+        harasserPacks: m.harasserPacks || 0,
+        clearTimer: m.clearTimer,
+        ended: !!m.ended,
+        paused: !!engine.paused,
+        contractId: m.contract.id,
+        threatLevel: m.contract.threatLevel,
         boardingProgress: m.boardingProgress,
         waterActiveTimer: m.ship.waterActiveTimer,
         waterCooldown: m.ship.waterCooldown,
@@ -597,6 +621,7 @@ window.__RSG = {
           const screen = engine.projectToScreen(worldCenter);
           return {
             idx,
+            type: sk.type || 'raider',
             hp: sk.hp,
             maxHp: sk.maxHp,
             dist: Number(sk.pos.distanceTo(m.ship.pos).toFixed(1)),
@@ -617,6 +642,9 @@ window.__RSG = {
       targetMaxHp: m.target.maxHp,
       distToTarget: Number(m.player.pos.distanceTo(m.target.pos).toFixed(1)),
       captureProgress: m.captureProgress,
+      escorts: (m.escorts || []).length,
+      escortCalled: !!m.escortCalled,
+      contractId: m.contract.id,
       rpgCooldown: m.player.rpgCooldown,
       activeProjectiles: engine.fx.projectiles.length,
       locked: !!engine.lockedTarget,
