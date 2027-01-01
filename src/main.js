@@ -1,0 +1,451 @@
+// Entry point: wires UI screens, Career Save/Load, SoundEngine, and 3D GameEngine.
+
+import { getUpgradesForRole, getUpgradeCost } from './data/upgrades.js';
+import { getContractsForRole } from './data/contracts.js';
+import { getRankTitle } from './data/vessels.js';
+import {
+  createNewCareer,
+  getCareerMaxHp,
+  getRepairCost,
+  repairHull,
+  purchaseUpgrade,
+  recordMissionOutcome,
+  autoSaveCareer,
+  loadAutoSave,
+  saveToSlot,
+  loadFromSlot,
+  deleteSlot,
+  listSaveSlots,
+  serializeCareerJson,
+  parseCareerJson
+} from './state/career.js';
+import { SoundEngine } from './audio/soundEngine.js';
+import { GameEngine } from './game/engine.js';
+
+const $ = (id) => document.getElementById(id);
+
+let currentCareer = null;
+const sound = new SoundEngine();
+
+const engine = new GameEngine(
+  $('game-canvas'),
+  $('radar-canvas'),
+  sound,
+  {
+    onHudUpdate: updateHud,
+    onMissionEnd: handleMissionEnd,
+    onPauseChange: (paused) => {
+      $('modal-pause').classList.toggle('hidden', !paused);
+    },
+    onMuteChange: syncMuteLabels
+  }
+);
+
+function syncMuteLabels(muted) {
+  const txt = muted ? 'Audio: OFF (M)' : 'Audio: ON (M)';
+  $('btn-mute-title').textContent = txt;
+  $('btn-mute-hub').textContent = muted ? 'Audio: OFF' : 'Audio: ON';
+  $('btn-hud-mute').textContent = muted ? 'Unmute (M)' : 'Mute (M)';
+}
+
+function showScreen(name) {
+  $('screen-title').classList.toggle('hidden', name !== 'title');
+  $('screen-hub').classList.toggle('hidden', name !== 'hub');
+  $('screen-hud').classList.toggle('hidden', name !== 'hud');
+  $('modal-pause').classList.add('hidden');
+  $('modal-outcome').classList.add('hidden');
+}
+
+function refreshTitleContinue() {
+  const auto = loadAutoSave();
+  const btn = $('btn-continue-auto');
+  if (auto) {
+    btn.classList.remove('hidden');
+    btn.textContent = `Continue ${auto.role === 'pirate' ? 'Pirate' : 'Captain'} Auto-Save ($${auto.cash.toLocaleString()})`;
+  } else {
+    btn.classList.add('hidden');
+  }
+}
+
+function openHub(career) {
+  currentCareer = career;
+  autoSaveCareer(currentCareer);
+  showScreen('hub');
+  engine.showPortPreview(currentCareer);
+  renderHub();
+}
+
+function renderHub() {
+  if (!currentCareer) return;
+  const isPirate = currentCareer.role === 'pirate';
+  const badge = $('hub-role-badge');
+  badge.textContent = isPirate ? 'PIRATE COMMANDER' : 'SHIP CAPTAIN';
+  badge.className = 'pill' + (isPirate ? ' pirate' : '');
+
+  $('hub-commander').textContent = currentCareer.commanderName;
+  $('hub-rank').textContent = getRankTitle(currentCareer.role, currentCareer.totalEarnings || 0);
+  $('hub-cash').textContent = `$${currentCareer.cash.toLocaleString()}`;
+
+  const maxHp = getCareerMaxHp(currentCareer);
+  currentCareer.maxHp = maxHp;
+  $('hub-hull-text').textContent = `${Math.round(currentCareer.hullHp)} / ${maxHp}`;
+  $('hub-missions').textContent = String(currentCareer.missionsCompleted);
+
+  const repairCost = getRepairCost(currentCareer);
+  const repBtn = $('btn-repair-hull');
+  if (repairCost > 0) {
+    repBtn.disabled = currentCareer.cash < (isPirate ? 25 : 40);
+    repBtn.textContent = `Repair ($${repairCost.toLocaleString()})`;
+  } else {
+    repBtn.disabled = true;
+    repBtn.textContent = '100% Intact';
+  }
+
+  $('armory-heading').textContent = isPirate ? 'Pirate Hideout & Black Market' : 'Port Armory & Shipyard';
+  $('contracts-heading').textContent = isPirate ? 'Target Vessels (Ransom Raids)' : 'Voyage Contracts';
+
+  // Render Upgrades
+  const upgWrap = $('upgrades-list');
+  upgWrap.innerHTML = '';
+  const defs = getUpgradesForRole(currentCareer.role);
+  for (const def of defs) {
+    const lvl = currentCareer.upgrades[def.id] || 0;
+    const cost = getUpgradeCost(def, lvl);
+    const card = document.createElement('div');
+    card.className = 'upg-card';
+
+    const pipsHtml = Array.from({ length: def.maxLevel }, (_, idx) =>
+      `<span class="pip ${idx < lvl ? 'filled' : ''}"></span>`
+    ).join('');
+
+    card.innerHTML = `
+      <div class="upg-top">
+        <span class="upg-name">${def.name}</span>
+        <span class="upg-cat">${def.category}</span>
+      </div>
+      <div class="pips">${pipsHtml}</div>
+      <div class="upg-desc">${def.description}</div>
+      <div class="upg-stat">Current: ${def.statSummary(lvl)}</div>
+      <button class="btn btn-sm ${cost !== null ? 'btn-primary' : 'btn-ghost'}" data-upg="${def.id}" ${cost === null || currentCareer.cash < cost ? 'disabled' : ''}>
+        ${cost === null ? 'MAX LEVEL' : `Upgrade Lv.${lvl + 1} — $${cost.toLocaleString()}`}
+      </button>
+    `;
+    upgWrap.appendChild(card);
+  }
+
+  upgWrap.querySelectorAll('button[data-upg]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.init();
+      const res = purchaseUpgrade(currentCareer, btn.dataset.upg);
+      if (res.ok) {
+        engine.showPortPreview(currentCareer);
+        renderHub();
+      }
+    });
+  });
+
+  // Render Contracts
+  const conWrap = $('contracts-list');
+  conWrap.innerHTML = '';
+  const contracts = getContractsForRole(currentCareer.role);
+  for (const c of contracts) {
+    const payout = isPirate ? c.ransomPayout : c.basePayout;
+    const dist = isPirate ? c.escapeDistance : c.distance;
+    const row = document.createElement('div');
+    row.className = 'contract-card';
+    row.innerHTML = `
+      <div class="contract-info">
+        <h4>${c.name}</h4>
+        <div class="contract-meta">
+          <span class="threat-${c.threat}">THREAT: ${c.threat}</span>
+          <span>• ${c.weatherLabel}</span>
+          <span>• ${dist}m</span>
+          <span style="color:#34d399;font-weight:800">• $${payout.toLocaleString()}</span>
+        </div>
+        <div class="contract-desc">${c.description}</div>
+      </div>
+      <button class="btn btn-sm ${isPirate ? 'btn-amber' : 'btn-primary'}" data-contract="${c.id}">
+        ${isPirate ? 'Launch Raid' : 'Set Sail'}
+      </button>
+    `;
+    conWrap.appendChild(row);
+  }
+
+  conWrap.querySelectorAll('button[data-contract]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const c = contracts.find((x) => x.id === btn.dataset.contract);
+      if (!c) return;
+      showScreen('hud');
+      if (isPirate) {
+        $('hud-target-block').classList.remove('hidden');
+        $('hud-dist-label').textContent = 'TARGET ESCAPE DIST';
+        $('ab-primary').textContent = 'Bow HMG / AKs';
+        $('btn-ab-tertiary').classList.add('hidden');
+        engine.startPirateMission(currentCareer, c);
+      } else {
+        $('hud-target-block').classList.add('hidden');
+        $('hud-dist-label').textContent = 'DISTANCE TO PORT';
+        $('ab-primary').textContent = '.50 Cal Turrets';
+        $('btn-ab-tertiary').classList.remove('hidden');
+        engine.startCaptainMission(currentCareer, c);
+      }
+    });
+  });
+
+  // Career Log
+  const logEl = $('career-log');
+  logEl.innerHTML = '';
+  for (const item of (currentCareer.log || []).slice(0, 10)) {
+    const li = document.createElement('li');
+    li.textContent = '• ' + item.text;
+    logEl.appendChild(li);
+  }
+}
+
+function updateHud(data) {
+  $('hud-hp-text').textContent = `${data.hp} / ${data.maxHp}`;
+  $('hud-hp-bar').style.width = `${Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100))}%`;
+  $('hud-speed').textContent = `${data.speedKts} kts`;
+
+  $('hud-dist-text').textContent = `${data.distanceRemaining} m`;
+  const prog = Math.max(0, Math.min(100, ((data.totalDistance - data.distanceRemaining) / data.totalDistance) * 100));
+  $('hud-dist-bar').style.width = `${prog}%`;
+
+  $('hud-meter-label').textContent = data.meterLabel;
+  $('hud-meter-text').textContent = `${data.meterValue}%`;
+  $('hud-meter-bar').style.width = `${data.meterValue}%`;
+  $('hud-meter-bar').className = 'bar-fill ' + (data.role === 'pirate' ? 'hp' : 'danger');
+
+  if (data.role === 'captain') {
+    $('hud-extra-stat').textContent = `SKIFFS: ${data.activeThreats} (REPELLED: ${data.skiffsDefeated})`;
+    $('ab-secondary').textContent = data.waterLevel > 0 ? `Water Cannon Lv.${data.waterLevel}` : 'Water Cannon (None)';
+    $('ab-tertiary').textContent = data.flareCooldown > 0.1
+      ? `Flares (${data.flareCooldown.toFixed(1)}s)`
+      : `Flares (${data.flareCharges})`;
+  } else {
+    $('hud-target-hp-text').textContent = `${data.targetHp} / ${data.targetMaxHp}`;
+    $('hud-target-hp-bar').style.width = `${Math.max(0, Math.min(100, (data.targetHp / data.targetMaxHp) * 100))}%`;
+    $('hud-extra-stat').textContent = `DIST: ${data.distToTarget}m • WINGMEN: ${data.wingmenAlive}`;
+    $('ab-secondary').textContent = data.rpgLevel <= 0
+      ? 'RPG-7 (Not Owned)'
+      : data.rpgCooldown > 0.1
+        ? `RPG-7 (${data.rpgCooldown.toFixed(1)}s)`
+        : `RPG-7 READY (x${data.rpgLevel})`;
+  }
+}
+
+function handleMissionEnd(outcome) {
+  recordMissionOutcome(currentCareer, outcome);
+  const badge = $('outcome-badge');
+  badge.textContent = outcome.victory ? 'MISSION SUCCESS' : 'MISSION FAILED';
+  badge.className = 'pill ' + (outcome.victory ? '' : 'danger');
+
+  $('outcome-title').textContent = outcome.victory
+    ? (currentCareer.role === 'pirate' ? 'Vessel Captured — Ransom Collected!' : 'Reached Port Safely!')
+    : 'Voyage Lost';
+  $('outcome-subtitle').textContent = outcome.victory
+    ? outcome.contractName
+    : `${outcome.contractName} — ${outcome.reason}`;
+
+  const bd = $('outcome-breakdown');
+  if (outcome.victory) {
+    bd.innerHTML = `
+      <div class="breakdown-row"><span>Base Contract / Ransom</span><span>$${outcome.basePayout.toLocaleString()}</span></div>
+      <div class="breakdown-row"><span>${outcome.bonusA.label}</span><span>+$${outcome.bonusA.amount.toLocaleString()}</span></div>
+      <div class="breakdown-row"><span>${outcome.bonusB.label}</span><span>+$${outcome.bonusB.amount.toLocaleString()}</span></div>
+      <div class="breakdown-row total"><span>Total Payout</span><span>+$${outcome.totalPayout.toLocaleString()}</span></div>
+    `;
+  } else {
+    const salvage = currentCareer.role === 'pirate' ? 2000 : 3500;
+    bd.innerHTML = `
+      <div class="breakdown-row"><span>Hull Recovery</span><span>55% Integrity</span></div>
+      <div class="breakdown-row total"><span>Insurance / Salvage Credit</span><span>+$${salvage.toLocaleString()}</span></div>
+    `;
+  }
+
+  $('modal-outcome').classList.remove('hidden');
+}
+
+// === SAVE / LOAD MODAL ===
+function openSavesModal() {
+  renderSavesModal();
+  $('modal-saves').classList.remove('hidden');
+}
+
+function showSaveToast(msg) {
+  const el = $('save-toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function renderSavesModal() {
+  const { autosave, slots } = listSaveSlots();
+  const wrap = $('saves-list');
+  wrap.innerHTML = '';
+
+  const autoRow = document.createElement('div');
+  autoRow.className = 'save-row';
+  autoRow.innerHTML = autosave
+    ? `
+      <div>
+        <div class="save-title">Auto-Save — ${autosave.summary.commanderName} (${autosave.summary.role.toUpperCase()})</div>
+        <div class="save-meta">${autosave.summary.rank} • $${autosave.summary.cash.toLocaleString()} • ${autosave.summary.missionsCompleted} completed</div>
+      </div>
+      <div class="save-btns">
+        <button class="btn btn-xs btn-primary" data-load-auto="1">Load</button>
+      </div>
+    `
+    : `<div><div class="save-title">Auto-Save</div><div class="save-meta">Empty</div></div>`;
+  wrap.appendChild(autoRow);
+
+  for (const s of slots) {
+    const row = document.createElement('div');
+    row.className = 'save-row';
+    row.innerHTML = `
+      <div>
+        <div class="save-title">Slot ${s.slot} ${s.summary ? `— ${s.summary.commanderName} (${s.summary.role.toUpperCase()})` : '(Empty)'}</div>
+        <div class="save-meta">${s.summary ? `${s.summary.rank} • $${s.summary.cash.toLocaleString()} • ${s.summary.missionsCompleted} completed` : 'No career saved in this slot'}</div>
+      </div>
+      <div class="save-btns">
+        ${currentCareer ? `<button class="btn btn-xs btn-amber" data-save-slot="${s.slot}">Save</button>` : ''}
+        ${s.summary ? `<button class="btn btn-xs btn-primary" data-load-slot="${s.slot}">Load</button>` : ''}
+        ${s.summary ? `<button class="btn btn-xs btn-ghost" data-del-slot="${s.slot}">Delete</button>` : ''}
+      </div>
+    `;
+    wrap.appendChild(row);
+  }
+
+  wrap.querySelectorAll('[data-load-auto]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const data = loadAutoSave();
+      if (data) {
+        $('modal-saves').classList.add('hidden');
+        openHub(data);
+      }
+    });
+  });
+  wrap.querySelectorAll('[data-save-slot]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const slot = Number(b.dataset.saveSlot);
+      if (currentCareer && saveToSlot(slot, currentCareer)) {
+        renderSavesModal();
+        showSaveToast(`Saved career to Slot ${slot}.`);
+      }
+    });
+  });
+  wrap.querySelectorAll('[data-load-slot]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const data = loadFromSlot(Number(b.dataset.loadSlot));
+      if (data) {
+        $('modal-saves').classList.add('hidden');
+        openHub(data);
+      }
+    });
+  });
+  wrap.querySelectorAll('[data-del-slot]').forEach((b) => {
+    b.addEventListener('click', () => {
+      deleteSlot(Number(b.dataset.delSlot));
+      renderSavesModal();
+      showSaveToast('Slot cleared.');
+    });
+  });
+
+  $('btn-export-save').disabled = !currentCareer;
+}
+
+// === EVENT WIRING ===
+$('btn-new-captain').addEventListener('click', () => {
+  sound.init();
+  openHub(createNewCareer('captain', 'Capt. Vance'));
+});
+
+$('btn-new-pirate').addEventListener('click', () => {
+  sound.init();
+  openHub(createNewCareer('pirate', 'Commander Abdi'));
+});
+
+$('btn-continue-auto').addEventListener('click', () => {
+  sound.init();
+  const auto = loadAutoSave();
+  if (auto) openHub(auto);
+});
+
+$('btn-repair-hull').addEventListener('click', () => {
+  if (!currentCareer) return;
+  const res = repairHull(currentCareer);
+  if (res.ok) renderHub();
+});
+
+$('btn-back-title').addEventListener('click', () => {
+  refreshTitleContinue();
+  showScreen('title');
+  engine._setupMenuShowcase();
+});
+
+$('btn-open-saves-title').addEventListener('click', openSavesModal);
+$('btn-open-saves-hub').addEventListener('click', openSavesModal);
+$('btn-close-saves').addEventListener('click', () => $('modal-saves').classList.add('hidden'));
+
+$('btn-export-save').addEventListener('click', () => {
+  if (!currentCareer) return;
+  const blob = new Blob([serializeCareerJson(currentCareer)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `red-sea-gauntlet-${currentCareer.role}-save.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showSaveToast('Exported career save JSON.');
+});
+
+$('input-import-save').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const imported = parseCareerJson(text);
+    $('modal-saves').classList.add('hidden');
+    openHub(imported);
+  } catch (err) {
+    showSaveToast('Import failed: ' + err.message);
+  }
+  e.target.value = '';
+});
+
+const toggleAudio = () => {
+  sound.init();
+  syncMuteLabels(sound.toggleMute());
+};
+$('btn-mute-title').addEventListener('click', toggleAudio);
+$('btn-mute-hub').addEventListener('click', toggleAudio);
+$('btn-hud-mute').addEventListener('click', toggleAudio);
+
+$('btn-hud-pause').addEventListener('click', () => engine.setPaused(!engine.paused));
+$('btn-resume').addEventListener('click', () => engine.setPaused(false));
+$('btn-retreat').addEventListener('click', () => {
+  engine.setPaused(false);
+  openHub(currentCareer);
+});
+
+$('btn-outcome-continue').addEventListener('click', () => {
+  $('modal-outcome').classList.add('hidden');
+  openHub(currentCareer);
+});
+
+$('btn-ab-secondary').addEventListener('click', () => {
+  if (engine.mode === 'captain') engine.triggerWaterCannonPulse();
+  else if (engine.mode === 'pirate') engine.triggerPirateRpg();
+});
+
+$('btn-ab-tertiary').addEventListener('click', () => {
+  if (engine.mode === 'captain') engine.triggerFlares();
+});
+
+// Expose lightweight debug hook for automated verification
+window.__RSG = {
+  getState: () => ({ mode: engine.mode, career: currentCareer })
+};
+
+refreshTitleContinue();
+syncMuteLabels(false);

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RED SEA GAUNTLET — 3D Maritime Combat & Career</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- TITLE SCREEN -->
+  <div id="screen-title" class="screen overlay-center">
+    <div class="title-card">
+      <div class="eyebrow">GULF OF ADEN • 3D WEBGL MARITIME COMBAT</div>
+      <h1 class="game-title">RED SEA <span>GAUNTLET</span></h1>
+      <p class="subtitle">Command an armed merchant freighter through Pirate Alley—or lead fast skiff raiding packs for ransom. Outfit your vessel, master the waves, and build your maritime career.</p>
+
+      <div class="role-grid">
+        <button id="btn-new-captain" class="role-card captain">
+          <div class="role-badge">MERCHANT NAVY</div>
+          <h2>Ship Captain Career</h2>
+          <p>Start with <strong>$15,000</strong> and a coastal freighter. Mount barbed wire, water cannons, .50 cal turrets, LRAD, flares &amp; armed security to reach port alive.</p>
+          <span class="role-cta">Start Captain Career →</span>
+        </button>
+
+        <button id="btn-new-pirate" class="role-card pirate">
+          <div class="role-badge">BOSASO RAIDERS</div>
+          <h2>Pirate Commander Career</h2>
+          <p>Start with <strong>$8,000</strong> and a fast open skiff. Upgrade twin outboards, HMGs, RPG-7s, grappling ladders &amp; wingman skiffs to board and capture ships for ransom.</p>
+          <span class="role-cta">Start Pirate Career →</span>
+        </button>
+      </div>
+
+      <div class="title-actions">
+        <button id="btn-continue-auto" class="btn btn-primary hidden">Continue Auto-Save</button>
+        <button id="btn-open-saves-title" class="btn btn-secondary">Save / Load Slots &amp; Import</button>
+        <button id="btn-mute-title" class="btn btn-ghost">Audio: ON (M)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PORT ARMORY / PIRATE HIDEOUT HUB -->
+  <div id="screen-hub" class="screen hidden">
+    <header class="hub-header">
+      <div class="hub-identity">
+        <span id="hub-role-badge" class="pill">CAPTAIN</span>
+        <div>
+          <div id="hub-commander" class="hub-name">Capt. Vance</div>
+          <div id="hub-rank" class="hub-rank">Coastal Master</div>
+        </div>
+      </div>
+      <div class="hub-stats">
+        <div class="stat-box">
+          <span class="stat-label">FUNDS</span>
+          <span id="hub-cash" class="stat-val cash">$15,000</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">HULL INTEGRITY</span>
+          <div class="hull-inline">
+            <span id="hub-hull-text" class="stat-val">220 / 220</span>
+            <button id="btn-repair-hull" class="btn btn-xs btn-amber">Repair</button>
+          </div>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">COMPLETED</span>
+          <span id="hub-missions" class="stat-val">0</span>
+        </div>
+      </div>
+      <div class="hub-nav">
+        <button id="btn-open-saves-hub" class="btn btn-secondary btn-sm">Save / Load</button>
+        <button id="btn-mute-hub" class="btn btn-ghost btn-sm">Audio: ON</button>
+        <button id="btn-back-title" class="btn btn-ghost btn-sm">Title</button>
+      </div>
+    </header>
+
+    <main class="hub-body">
+      <section class="hub-panel">
+        <div class="panel-head">
+          <h3 id="armory-heading">Port Armory &amp; Shipyard</h3>
+          <span class="panel-hint">Upgrades appear live on your 3D vessel</span>
+        </div>
+        <div id="upgrades-list" class="upgrades-grid"></div>
+      </section>
+
+      <section class="hub-panel contracts-panel">
+        <div class="panel-head">
+          <h3 id="contracts-heading">Voyage Contracts</h3>
+          <span class="panel-hint">Select a route to deploy</span>
+        </div>
+        <div id="contracts-list" class="contracts-list"></div>
+
+        <div class="panel-head log-head">
+          <h4>Career Log</h4>
+        </div>
+        <ul id="career-log" class="career-log"></ul>
+      </section>
+    </main>
+  </div>
+
+  <!-- IN-GAME TACTICAL HUD -->
+  <div id="screen-hud" class="screen hud-layer hidden">
+    <div class="hud-top-left">
+      <div class="hud-panel">
+        <div class="hud-row">
+          <span class="hud-label">HULL</span>
+          <span id="hud-hp-text" class="hud-num">220 / 220</span>
+        </div>
+        <div class="bar-track"><div id="hud-hp-bar" class="bar-fill hp"></div></div>
+        <div id="hud-target-block" class="hidden">
+          <div class="hud-row" style="margin-top:8px">
+            <span class="hud-label">TARGET SHIP</span>
+            <span id="hud-target-hp-text" class="hud-num">320 / 320</span>
+          </div>
+          <div class="bar-track"><div id="hud-target-hp-bar" class="bar-fill warn"></div></div>
+        </div>
+        <div class="hud-meta-row">
+          <span>SPEED: <strong id="hud-speed">16 kts</strong></span>
+          <span id="hud-extra-stat">THREATS: 0</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-top-center">
+      <div class="hud-panel center-panel">
+        <div class="hud-row">
+          <span id="hud-dist-label" class="hud-label">PORT DISTANCE</span>
+          <span id="hud-dist-text" class="hud-num">1050 m</span>
+        </div>
+        <div class="bar-track"><div id="hud-dist-bar" class="bar-fill cyan"></div></div>
+
+        <div class="hud-row" style="margin-top:8px">
+          <span id="hud-meter-label" class="hud-label">BOARDING THREAT</span>
+          <span id="hud-meter-text" class="hud-num">0%</span>
+        </div>
+        <div class="bar-track"><div id="hud-meter-bar" class="bar-fill danger"></div></div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="radar-wrap">
+        <canvas id="radar-canvas" width="136" height="136"></canvas>
+        <div class="radar-label">RADAR • N ↑</div>
+      </div>
+      <div class="hud-btn-col">
+        <button id="btn-hud-mute" class="btn btn-xs btn-ghost">Mute (M)</button>
+        <button id="btn-hud-pause" class="btn btn-xs btn-secondary">Pause (Esc)</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom-center">
+      <div class="ability-bar">
+        <div class="ability-chip active">
+          <span class="key">LMB / SPACE</span>
+          <span id="ab-primary">50 Cal Turrets</span>
+        </div>
+        <button id="btn-ab-secondary" class="ability-chip clickable">
+          <span class="key">Q / RMB</span>
+          <span id="ab-secondary">Water Cannon</span>
+        </button>
+        <button id="btn-ab-tertiary" class="ability-chip clickable">
+          <span class="key">F</span>
+          <span id="ab-tertiary">Flares (0)</span>
+        </button>
+      </div>
+      <div class="controls-hint">WASD / Arrows: Steer &amp; Throttle • Mouse: Aim • Esc: Pause</div>
+    </div>
+  </div>
+
+  <!-- PAUSE MODAL -->
+  <div id="modal-pause" class="modal hidden">
+    <div class="modal-card small">
+      <h2>Voyage Paused</h2>
+      <p class="muted">Your career auto-saves upon returning to port or hideout.</p>
+      <div class="modal-actions">
+        <button id="btn-resume" class="btn btn-primary">Resume</button>
+        <button id="btn-retreat" class="btn btn-danger">Abort &amp; Return to Port</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MISSION OUTCOME MODAL -->
+  <div id="modal-outcome" class="modal hidden">
+    <div class="modal-card">
+      <div id="outcome-badge" class="pill">VOYAGE COMPLETE</div>
+      <h2 id="outcome-title">Reached Port Safely</h2>
+      <p id="outcome-subtitle" class="muted"></p>
+      <div id="outcome-breakdown" class="breakdown"></div>
+      <div class="modal-actions">
+        <button id="btn-outcome-continue" class="btn btn-primary">Return to Port &amp; Auto-Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SAVE / LOAD MODAL -->
+  <div id="modal-saves" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <h2>Career Save / Load Manager</h2>
+        <button id="btn-close-saves" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <p class="muted">Auto-save updates after every upgrade and voyage. Use 3 manual slots or export/import JSON backups.</p>
+      <div id="saves-list" class="saves-list"></div>
+      <div class="save-io-row">
+        <button id="btn-export-save" class="btn btn-secondary btn-sm">Export Current Save (.json)</button>
+        <label class="btn btn-secondary btn-sm file-btn">
+          Import Save (.json)
+          <input id="input-import-save" type="file" accept=".json,application/json" hidden />
+        </label>
+      </div>
+      <div id="save-toast" class="toast hidden"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
