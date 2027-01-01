@@ -7,11 +7,11 @@ import { getSunDirectionFromPreset } from '../data/vessels.js';
 
 // 5 multi-directional open-ocean Gerstner swells: [dirX, dirZ, steepness, wavelength, speed]
 export const WAVE_DEFS = [
-  [0.84, 0.54, 0.14, 58.0, 1.05],
-  [0.28, 0.96, 0.12, 37.0, 1.22],
-  [-0.74, 0.67, 0.10, 23.0, 1.42],
-  [0.93, -0.36, 0.08, 15.0, 1.65],
-  [-0.38, -0.92, 0.06, 9.5, 1.95]
+  [0.84, 0.54, 0.075, 64.0, 1.02],
+  [0.28, 0.96, 0.065, 42.0, 1.18],
+  [-0.74, 0.67, 0.052, 26.0, 1.38],
+  [0.93, -0.36, 0.042, 16.0, 1.58],
+  [-0.38, -0.92, 0.032, 10.5, 1.85]
 ];
 
 export function sampleWave(x, z, time, waveScale = 1.0) {
@@ -94,11 +94,11 @@ const VERTEX_SHADER = /* glsl */ `
     vec3 binormal = vec3(0.0, 0.0, 1.0);
     float foam = 0.0;
 
-    addGerstner(xz, vec2(0.84, 0.54), 0.14, 58.0, 1.05, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(0.28, 0.96), 0.12, 37.0, 1.22, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(-0.74, 0.67), 0.10, 23.0, 1.42, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(0.93, -0.36), 0.08, 15.0, 1.65, disp, tangent, binormal, foam);
-    addGerstner(xz, vec2(-0.38, -0.92), 0.06, 9.5, 1.95, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(0.84, 0.54), 0.075, 64.0, 1.02, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(0.28, 0.96), 0.065, 42.0, 1.18, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(-0.74, 0.67), 0.052, 26.0, 1.38, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(0.93, -0.36), 0.042, 16.0, 1.58, disp, tangent, binormal, foam);
+    addGerstner(xz, vec2(-0.38, -0.92), 0.032, 10.5, 1.85, disp, tangent, binormal, foam);
 
     vec3 displacedWorld = baseWorld + disp;
     vWorldPos = displacedWorld;
@@ -205,7 +205,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Lacy wind-streaked whitecap foam on steep crests
     vec2 foamUv = xz * 0.34 + vec2(uTime * 0.32, uTime * 0.18);
     float lacy = noise(foamUv) * 0.5 + noise(foamUv * 2.8 - uTime * 0.35) * 0.32 + noise(foamUv * 6.4) * 0.18;
-    float crestMask = smoothstep(0.30, 0.56, vFoam * 1.15 + lacy * 0.28);
+    float crestMask = smoothstep(0.20, 0.42, vFoam * 1.45 + lacy * 0.26);
     float foamAlpha = crestMask * smoothstep(0.45, 0.76, lacy) * (0.45 + 0.55 * detailFade);
     vec3 foamCol = mix(uSkyHorizon * 0.75, vec3(0.97, 0.99, 1.0), 0.55 + 0.45 * NdotL);
     col = mix(col, foamCol, clamp(foamAlpha * 0.82, 0.0, 0.85));

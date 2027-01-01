@@ -432,19 +432,28 @@ export class GameEngine {
     }
   }
 
-  _applyBuoyancy(obj, x, z, heading, pitchScale = 0.55, rollScale = 0.65, yOffset = 0) {
-    const w = sampleWave(x, z, this.time, this.waveScale);
-    obj.position.set(x, w.height + yOffset, z);
-
+  // 5-point upper-envelope buoyancy so swells NEVER clip through cargo deck or skiff cockpit!
+  _applyBuoyancy(obj, x, z, heading, pitchScale = 0.55, rollScale = 0.65, yOffset = 0, halfLen = 4.0, halfBeam = 1.4) {
     const sinH = Math.sin(heading);
     const cosH = Math.cos(heading);
-    const localForwardSlope = w.normalX * sinH + w.normalZ * cosH;
-    const localRightSlope = w.normalX * cosH - w.normalZ * sinH;
+    const mid = sampleWave(x, z, this.time, this.waveScale);
+    const bow = sampleWave(x + sinH * halfLen, z + cosH * halfLen, this.time, this.waveScale);
+    const stern = sampleWave(x - sinH * halfLen, z - cosH * halfLen, this.time, this.waveScale);
+    const port = sampleWave(x - cosH * halfBeam, z + sinH * halfBeam, this.time, this.waveScale);
+    const stbd = sampleWave(x + cosH * halfBeam, z - sinH * halfBeam, this.time, this.waveScale);
+
+    const avgY = (mid.height * 2 + bow.height + stern.height + port.height + stbd.height) / 6;
+    const maxY = Math.max(mid.height, bow.height, stern.height, port.height, stbd.height);
+    const envelopeY = avgY * 0.45 + maxY * 0.55;
+    obj.position.set(x, envelopeY + yOffset, z);
+
+    const pitchAngle = Math.atan2(stern.height - bow.height, halfLen * 2);
+    const rollAngle = Math.atan2(port.height - stbd.height, halfBeam * 2);
 
     obj.rotation.order = 'YXZ';
     obj.rotation.y = heading;
-    obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, localForwardSlope * pitchScale, 0.14);
-    obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, -localRightSlope * rollScale, 0.14);
+    obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, pitchAngle * pitchScale, 0.14);
+    obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, rollAngle * rollScale, 0.14);
   }
 
   _updateAimPoint() {
@@ -487,7 +496,7 @@ export class GameEngine {
     s.pos.addScaledVector(fwd, s.speed * dt);
     s.pos.x = THREE.MathUtils.clamp(s.pos.x, -160, 160);
 
-    this._applyBuoyancy(s.model.root, s.pos.x, s.pos.z, s.heading, 0.26, 0.38, 0.0);
+    this._applyBuoyancy(s.model.root, s.pos.x, s.pos.z, s.heading, 0.55, 0.65, 0.18, 18.0, 6.0);
 
     if (s.model.radarPivot) s.model.radarPivot.rotation.y += dt * 2.6;
     if (s.model.wake) s.model.wake.tex.offset.y -= dt * (s.speed * 0.085);
@@ -500,7 +509,7 @@ export class GameEngine {
     if (s.sprayTimer > 0.1) {
       s.sprayTimer = 0;
       const bow = s.pos.clone().addScaledVector(fwd, 25);
-      this.fx.spawnBowSpray(bow, fwd, 1.05);
+      this.fx.spawnBowSpray(bow, fwd, 1.15, 4.2);
     }
     s.smokeTimer += dt;
     if (s.smokeTimer > 0.24) {
@@ -675,13 +684,13 @@ export class GameEngine {
         sk.pos.addScaledVector(toShip.normalize(), -(9.5 - dist));
       }
 
-      this._applyBuoyancy(sk.model.root, sk.pos.x, sk.pos.z, sk.heading, 0.72, 0.85, 0.08);
+      this._applyBuoyancy(sk.model.root, sk.pos.x, sk.pos.z, sk.heading, 0.75, 0.80, 0.24, 3.6, 1.3);
       if (sk.model.wake) sk.model.wake.tex.offset.y -= dt * (moveSpeed * 0.14);
 
       sk.sprayTimer += dt;
       if (sk.sprayTimer > 0.12) {
         sk.sprayTimer = 0;
-        this.fx.spawnBowSpray(sk.pos.clone().addScaledVector(skFwd, 4.4), skFwd, 0.55);
+        this.fx.spawnBowSpray(sk.pos.clone().addScaledVector(skFwd, 2.2), skFwd, 0.55, 1.75);
       }
 
       sk.fireCooldown -= dt;
@@ -796,7 +805,7 @@ export class GameEngine {
     const tFwd = new THREE.Vector3(Math.sin(t.heading), 0, Math.cos(t.heading));
     const speedFactor = t.hp < t.maxHp * 0.35 ? 0.72 : 1.0;
     t.pos.addScaledVector(tFwd, t.speed * speedFactor * dt);
-    this._applyBuoyancy(t.model.root, t.pos.x, t.pos.z, t.heading, 0.25, 0.36, 0.0);
+    this._applyBuoyancy(t.model.root, t.pos.x, t.pos.z, t.heading, 0.55, 0.65, 0.18, 18.0, 6.0);
     if (t.model.radarPivot) t.model.radarPivot.rotation.y += dt * 2.4;
     if (t.model.wake) t.model.wake.tex.offset.y -= dt * (t.speed * 0.085);
     for (const sl of t.model.searchlights) {
@@ -806,7 +815,7 @@ export class GameEngine {
     t.sprayTimer += dt;
     if (t.sprayTimer > 0.12) {
       t.sprayTimer = 0;
-      this.fx.spawnBowSpray(t.pos.clone().addScaledVector(tFwd, 24), tFwd, 1.0);
+      this.fx.spawnBowSpray(t.pos.clone().addScaledVector(tFwd, 22), tFwd, 1.1, 4.2);
     }
     t.smokeTimer += dt;
     if (t.smokeTimer > 0.25) {
@@ -842,13 +851,13 @@ export class GameEngine {
       p.pos.addScaledVector(toTarget.normalize(), -(10.5 - dNow));
     }
 
-    this._applyBuoyancy(p.model.root, p.pos.x, p.pos.z, p.heading, 0.72, 0.85, 0.1);
+    this._applyBuoyancy(p.model.root, p.pos.x, p.pos.z, p.heading, 0.75, 0.80, 0.24, 3.6, 1.3);
     if (p.model.wake) p.model.wake.tex.offset.y -= dt * (p.speed * 0.16);
 
     p.sprayTimer += dt;
     if (p.sprayTimer > 0.08 && p.speed > 12) {
       p.sprayTimer = 0;
-      this.fx.spawnBowSpray(p.pos.clone().addScaledVector(pFwd, 4.6), pFwd, 0.72);
+      this.fx.spawnBowSpray(p.pos.clone().addScaledVector(pFwd, 2.2), pFwd, 0.68, 1.75);
     }
 
     // Dynamic low, fast over-the-shoulder chase cam with speed FOV boost!

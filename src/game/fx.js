@@ -2,6 +2,7 @@
 // fine bow-spray mist, water splash columns, arcing water-cannon jets, barbed-wire sparks).
 
 import * as THREE from 'three';
+import { getMistSpriteTexture } from './textures.js';
 
 export class FxManager {
   constructor(scene) {
@@ -60,15 +61,24 @@ export class FxManager {
     });
   }
 
-  spawnBowSpray(pos, forward, scale = 1.0) {
+  spawnBowSpray(pos, forward, scale = 1.0, lateralOffset = 1.6) {
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
-    for (let i = 0; i < 3; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const vel = right.clone().multiplyScalar(side * (2.6 + Math.random() * 2.8) * scale)
-        .addScaledVector(forward, 1.4);
-      vel.y = (2.8 + Math.random() * 2.6) * scale;
-      const m = new THREE.Mesh(this.sphereGeo, this.mats.mist.clone());
-      this._spawnParticle(m, pos, vel, 0.55, 0.22 * scale, 0.95 * scale, -11.5, 0.96, 0.45);
+    const mistTex = getMistSpriteTexture();
+    for (const side of [-1, 1]) {
+      const spawnPos = pos.clone()
+        .addScaledVector(right, side * lateralOffset)
+        .add(new THREE.Vector3(0, 0.15, 0));
+      const vel = right.clone().multiplyScalar(side * (3.2 + Math.random() * 2.2) * scale)
+        .addScaledVector(forward, -1.5);
+      vel.y = (2.4 + Math.random() * 1.8) * scale;
+      const mat = new THREE.SpriteMaterial({
+        map: mistTex,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false
+      });
+      const sp = new THREE.Sprite(mat);
+      this._spawnParticle(sp, spawnPos, vel, 0.48, 0.75 * scale, 2.2 * scale, -8.5, 0.95, 0.48);
     }
   }
 

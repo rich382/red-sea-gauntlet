@@ -299,3 +299,49 @@ export function getWakeTexture() {
   cache.set('wake_tex', tex);
   return tex;
 }
+
+
+export function getMistSpriteTexture() {
+  if (cache.has('mist_sprite')) return cache.get('mist_sprite');
+  const c = makeCanvas(128, 128);
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  g.addColorStop(0, 'rgba(244, 250, 255, 0.92)');
+  g.addColorStop(0.45, 'rgba(220, 238, 250, 0.48)');
+  g.addColorStop(1, 'rgba(210, 232, 246, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cache.set('mist_sprite', tex);
+  return tex;
+}
+
+export function getPangaHullMaterial(accentHex = '#1d6f7a') {
+  const key = 'panga_' + accentHex;
+  if (cache.has(key)) return cache.get(key);
+  const c = makeCanvas(512, 256);
+  const ctx = c.getContext('2d');
+  // Weathered white fiberglass lower + bold maritime accent stripe near gunwale
+  ctx.fillStyle = '#d4d8dc';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 512, 76);
+  ctx.fillStyle = '#1b222a';
+  ctx.fillRect(0, 0, 512, 16); // dark rubber rub-rail along sheer
+  ctx.fillStyle = '#e5e9ed';
+  ctx.fillRect(0, 76, 512, 12);
+  // Subtle salt weathering & hull scuffs
+  for (let i = 0; i < 95; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(30, 38, 46, 0.12)' : 'rgba(130, 72, 34, 0.10)';
+    ctx.fillRect(Math.random() * 512, 18 + Math.random() * 220, 14 + Math.random() * 44, 3 + Math.random() * 6);
+  }
+  const mat = new THREE.MeshStandardMaterial({
+    map: toTexture(c, 1, 1, true),
+    roughness: 0.52,
+    metalness: 0.14
+  });
+  cache.set(key, mat);
+  return mat;
+}
