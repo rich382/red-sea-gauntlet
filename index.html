@@ -148,22 +148,32 @@
       </div>
     </div>
 
+    <!-- COMBAT FEEDBACK OVERLAY (non-blocking pointer-events: none) -->
+    <div id="combat-overlay" class="combat-overlay">
+      <div id="skiff-bars"></div>
+      <div id="damage-popups"></div>
+      <div id="hitmarker" class="hitmarker"></div>
+      <div id="hud-callout" class="hud-callout hidden"></div>
+    </div>
+
     <div class="hud-bottom-center">
       <div class="ability-bar">
-        <div class="ability-chip active">
+        <button id="btn-ab-primary" class="ability-chip clickable active" type="button">
           <span class="key">LMB / SPACE</span>
-          <span id="ab-primary">50 Cal Turrets</span>
-        </div>
-        <button id="btn-ab-secondary" class="ability-chip clickable">
-          <span class="key">Q / RMB</span>
-          <span id="ab-secondary">Water Cannon</span>
+          <span id="ab-primary">.50 Cal Turrets</span>
         </button>
-        <button id="btn-ab-tertiary" class="ability-chip clickable">
+        <button id="btn-ab-secondary" class="ability-chip clickable" type="button">
+          <span class="key">Q / RMB</span>
+          <span id="ab-secondary">Water Cannon Lv.1</span>
+          <span class="ability-cd-track"><span id="cd-secondary" class="ability-cd-fill"></span></span>
+        </button>
+        <button id="btn-ab-tertiary" class="ability-chip clickable" type="button">
           <span class="key">F</span>
-          <span id="ab-tertiary">Flares (0)</span>
+          <span id="ab-tertiary">Flares (2)</span>
+          <span class="ability-cd-track"><span id="cd-tertiary" class="ability-cd-fill"></span></span>
         </button>
       </div>
-      <div class="controls-hint">WASD / Arrows: Steer &amp; Throttle • Mouse: Aim • Esc: Pause</div>
+      <div class="controls-hint">WASD / Arrows: Steer &amp; Throttle • Mouse: Aim &amp; Hold LMB: Fire • Q / RMB: Water Cannon / RPG • F: Flares</div>
     </div>
   </div>
 

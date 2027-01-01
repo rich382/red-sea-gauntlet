@@ -33,9 +33,11 @@ assert.equal(buyWire.ok, true);
 assert.equal(cap.upgrades.barbedWire, 1);
 assert.equal(cap.cash, 15000 - 3500);
 
+assert.equal(cap.upgrades.waterCannon, 1);
+assert.equal(computeCaptainStats(cap.upgrades).flareCharges, 2);
 const buyWater = purchaseUpgrade(cap, 'waterCannon');
 assert.equal(buyWater.ok, true);
-assert.equal(cap.upgrades.waterCannon, 1);
+assert.equal(cap.upgrades.waterCannon, 2);
 
 const capStats = computeCaptainStats(cap.upgrades);
 assert.ok(capStats.wireBoardSlow > 0);
@@ -94,7 +96,7 @@ assert.equal(listing.slots[2].summary, null);
 const exported = serializeCareerJson(cap);
 const imported = parseCareerJson(exported);
 assert.equal(imported.commanderName, 'Capt. Test');
-assert.equal(imported.upgrades.waterCannon, 1);
+assert.equal(imported.upgrades.waterCannon, 2);
 
 // 5. Verify upgrade cost caps
 for (const def of [...CAPTAIN_UPGRADES, ...PIRATE_UPGRADES]) {

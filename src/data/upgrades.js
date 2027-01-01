@@ -18,10 +18,10 @@ export const CAPTAIN_UPGRADES = [
     name: 'High-Pressure Water Cannons',
     category: 'Active Defense (Q / RMB)',
     maxLevel: 3,
-    startLevel: 0,
-    costs: [5000, 10500, 18000],
-    description: 'Press Q or Right-Click to fire high-pressure water jets that physically push back & disrupt close skiffs.',
-    statSummary: (lvl) => lvl === 0 ? 'Not Installed' : `Push force ${100 + lvl * 45}%, range ${38 + lvl * 10}m`,
+    startLevel: 1,
+    costs: [0, 6000, 13000],
+    description: 'Press Q, Right-Click, or click HUD to blast high-pressure water jets that knock back skiffs & clear boarders.',
+    statSummary: (lvl) => `Lv.${lvl} — Push force ${100 + lvl * 45}%, range ${48 + lvl * 12}m`,
     visualMount: 'deck_water_cannons'
   },
   {
@@ -86,8 +86,8 @@ export const CAPTAIN_UPGRADES = [
     maxLevel: 3,
     startLevel: 0,
     costs: [4000, 8500, 15000],
-    description: 'Press F to launch blinding magnesium flares & smoke that deflect incoming RPG rockets.',
-    statSummary: (lvl) => lvl === 0 ? 'Not Installed' : `${lvl * 2 + 2} charges, ${10 - lvl * 2}s cooldown`,
+    description: 'Every vessel carries 2 starter emergency flares (press F). Upgrading adds +3/+6/+9 flares, wider RPG deflection & faster reload.',
+    statSummary: (lvl) => `${2 + lvl * 3} charges, ${36 + lvl * 12}m RPG deflection, ${(7.5 - lvl * 1.2).toFixed(1)}s CD`,
     visualMount: 'flare_pods'
   }
 ];
@@ -192,8 +192,10 @@ export function computeCaptainStats(upgrades) {
     wireBoardSlow: wireLvl * 0.25,
     wireDps: wireLvl * 8,
     waterLevel: waterLvl,
-    waterForce: waterLvl > 0 ? 18 + waterLvl * 8 : 0,
-    waterRange: waterLvl > 0 ? 38 + waterLvl * 10 : 0,
+    waterForce: waterLvl > 0 ? 22 + waterLvl * 10 : 0,
+    waterRange: waterLvl > 0 ? 48 + waterLvl * 12 : 0,
+    waterDuration: waterLvl > 0 ? 1.55 + waterLvl * 0.2 : 0,
+    waterCooldownMax: waterLvl > 0 ? Math.max(2.6, 4.8 - waterLvl * 0.6) : 5.0,
     securityLevel: secLvl,
     securityFireRate: secLvl * 2.2,
     securityDamage: 9 + secLvl * 2,
@@ -201,8 +203,9 @@ export function computeCaptainStats(upgrades) {
     lradRange: lradLvl > 0 ? 55 + lradLvl * 15 : 0,
     lradSlow: lradLvl > 0 ? 0.15 + lradLvl * 0.10 : 0,
     flareLevel: flareLvl,
-    flareCharges: flareLvl > 0 ? flareLvl * 2 + 2 : 0,
-    flareCooldown: flareLvl > 0 ? Math.max(4, 10 - flareLvl * 2) : 99
+    flareCharges: 2 + flareLvl * 3,
+    flareRadius: 36 + flareLvl * 12,
+    flareCooldown: Math.max(3.5, 7.5 - flareLvl * 1.2)
   };
 }
 

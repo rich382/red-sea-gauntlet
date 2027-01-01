@@ -37,9 +37,68 @@ const engine = new GameEngine(
     onPauseChange: (paused) => {
       $('modal-pause').classList.toggle('hidden', !paused);
     },
-    onMuteChange: syncMuteLabels
+    onMuteChange: syncMuteLabels,
+    onHitFeedback: showHitFeedback,
+    onCallout: showCallout,
+    onOverlayUpdate: renderOverlayBars
   }
 );
+
+let calloutTimer = null;
+function showCallout(text, tone = 'info') {
+  const el = $('hud-callout');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'hud-callout ' + tone;
+  if (calloutTimer) clearTimeout(calloutTimer);
+  calloutTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+}
+
+let hitmarkerTimer = null;
+function showHitFeedback({ x, y, damage, isKill, isRpg }) {
+  const hm = $('hitmarker');
+  if (hm) {
+    hm.style.left = x + 'px';
+    hm.style.top = y + 'px';
+    hm.className = 'hitmarker show' + (isKill ? ' kill' : '');
+    if (hitmarkerTimer) clearTimeout(hitmarkerTimer);
+    hitmarkerTimer = setTimeout(() => hm.classList.remove('show'), 140);
+  }
+  const wrap = $('damage-popups');
+  if (wrap) {
+    const pop = document.createElement('div');
+    pop.className = 'dmg-popup' + (isKill ? ' kill' : isRpg ? ' rpg' : '');
+    pop.textContent = isKill ? ('-' + damage + ' SUNK!') : ('-' + damage);
+    pop.style.left = (x + (Math.random() - 0.5) * 16) + 'px';
+    pop.style.top = (y - 8) + 'px';
+    wrap.appendChild(pop);
+    setTimeout(() => pop.remove(), 760);
+  }
+}
+
+function renderOverlayBars(bars) {
+  const wrap = $('skiff-bars');
+  if (!wrap) return;
+  if (!bars || bars.length === 0) {
+    if (wrap.childElementCount > 0) wrap.innerHTML = '';
+    return;
+  }
+  while (wrap.childElementCount > bars.length) wrap.lastElementChild.remove();
+  while (wrap.childElementCount < bars.length) {
+    const el = document.createElement('div');
+    el.className = 'skiff-hp-wrap';
+    el.innerHTML = '<div class="skiff-hp-fill"></div>';
+    wrap.appendChild(el);
+  }
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    const el = wrap.children[i];
+    el.className = 'skiff-hp-wrap' + (b.large ? ' large' : '') + (b.locked ? ' locked' : '');
+    el.style.left = b.x + 'px';
+    el.style.top = b.y + 'px';
+    el.firstElementChild.style.width = Math.max(0, Math.min(100, (b.hp / Math.max(1, b.maxHp)) * 100)) + '%';
+  }
+}
 
 function syncMuteLabels(muted) {
   const txt = muted ? 'Audio: OFF (M)' : 'Audio: ON (M)';
@@ -216,21 +275,68 @@ function updateHud(data) {
   $('hud-meter-bar').style.width = `${data.meterValue}%`;
   $('hud-meter-bar').className = 'bar-fill ' + (data.role === 'pirate' ? 'hp' : 'danger');
 
+  const priBtn = $('btn-ab-primary');
+  const secBtn = $('btn-ab-secondary');
+  const terBtn = $('btn-ab-tertiary');
+  if (priBtn) priBtn.classList.toggle('firing', !!data.firingPrimary);
+
   if (data.role === 'captain') {
     $('hud-extra-stat').textContent = `SKIFFS: ${data.activeThreats} (REPELLED: ${data.skiffsDefeated})`;
-    $('ab-secondary').textContent = data.waterLevel > 0 ? `Water Cannon Lv.${data.waterLevel}` : 'Water Cannon (None)';
-    $('ab-tertiary').textContent = data.flareCooldown > 0.1
-      ? `Flares (${data.flareCooldown.toFixed(1)}s)`
-      : `Flares (${data.flareCharges})`;
+    const wActive = data.waterActiveTimer > 0.05;
+    const wCd = data.waterCooldown > 0.1;
+    $('ab-secondary').textContent = wActive
+      ? `Water Cannon FIRING (${data.waterActiveTimer.toFixed(1)}s)`
+      : wCd
+        ? `Water Cannon (${data.waterCooldown.toFixed(1)}s)`
+        : `Water Cannon Lv.${data.waterLevel}`;
+    if (secBtn) {
+      secBtn.classList.toggle('firing', wActive);
+      secBtn.classList.toggle('cooldown', !wActive && wCd);
+      secBtn.classList.remove('empty');
+    }
+    const cdSec = $('cd-secondary');
+    if (cdSec) {
+      const pct = wActive ? 100 : wCd ? Math.min(100, (data.waterCooldown / Math.max(0.1, data.waterCooldownMax)) * 100) : 0;
+      cdSec.style.width = `${pct}%`;
+    }
+
+    const fActive = data.flareActiveTimer > 0.05;
+    const fCd = data.flareCooldown > 0.1;
+    $('ab-tertiary').textContent = fActive
+      ? `FLARES ACTIVE (${data.flareCharges})`
+      : fCd
+        ? `Flares (${data.flareCooldown.toFixed(1)}s)`
+        : `Flares (${data.flareCharges})`;
+    if (terBtn) {
+      terBtn.classList.toggle('firing', fActive);
+      terBtn.classList.toggle('cooldown', !fActive && fCd);
+      terBtn.classList.toggle('empty', data.flareCharges <= 0 && !fActive);
+    }
+    const cdTer = $('cd-tertiary');
+    if (cdTer) {
+      const pct = fActive ? 100 : fCd ? Math.min(100, (data.flareCooldown / Math.max(0.1, data.flareCooldownMax)) * 100) : 0;
+      cdTer.style.width = `${pct}%`;
+    }
   } else {
     $('hud-target-hp-text').textContent = `${data.targetHp} / ${data.targetMaxHp}`;
     $('hud-target-hp-bar').style.width = `${Math.max(0, Math.min(100, (data.targetHp / data.targetMaxHp) * 100))}%`;
     $('hud-extra-stat').textContent = `DIST: ${data.distToTarget}m • WINGMEN: ${data.wingmenAlive}`;
+    const rCd = data.rpgCooldown > 0.1;
     $('ab-secondary').textContent = data.rpgLevel <= 0
       ? 'RPG-7 (Not Owned)'
-      : data.rpgCooldown > 0.1
+      : rCd
         ? `RPG-7 (${data.rpgCooldown.toFixed(1)}s)`
         : `RPG-7 READY (x${data.rpgLevel})`;
+    if (secBtn) {
+      secBtn.classList.remove('firing');
+      secBtn.classList.toggle('cooldown', data.rpgLevel > 0 && rCd);
+      secBtn.classList.toggle('empty', data.rpgLevel <= 0);
+    }
+    const cdSec = $('cd-secondary');
+    if (cdSec) {
+      const pct = data.rpgLevel > 0 && rCd ? Math.min(100, (data.rpgCooldown / Math.max(0.1, data.rpgCooldownMax)) * 100) : 0;
+      cdSec.style.width = `${pct}%`;
+    }
   }
 }
 
@@ -433,12 +539,27 @@ $('btn-outcome-continue').addEventListener('click', () => {
   openHub(currentCareer);
 });
 
-$('btn-ab-secondary').addEventListener('click', () => {
-  if (engine.mode === 'captain') engine.triggerWaterCannonPulse();
+const priEl = $('btn-ab-primary');
+if (priEl) {
+  priEl.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    engine.mouseDown = true;
+    engine.triggerPrimaryBurst();
+  });
+  priEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    engine.triggerPrimaryBurst();
+  });
+}
+
+$('btn-ab-secondary').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (engine.mode === 'captain') engine.triggerWaterCannon();
   else if (engine.mode === 'pirate') engine.triggerPirateRpg();
 });
 
-$('btn-ab-tertiary').addEventListener('click', () => {
+$('btn-ab-tertiary').addEventListener('click', (e) => {
+  e.stopPropagation();
   if (engine.mode === 'captain') engine.triggerFlares();
 });
 
@@ -451,6 +572,58 @@ window.__RSG = {
     return !gl.isContextLost();
   },
   getState: () => ({ mode: engine.mode, career: currentCareer }),
+  getCombatState: () => {
+    const m = engine.mission;
+    if (!m) return null;
+    if (m.role === 'captain') {
+      return {
+        role: 'captain',
+        shipPos: m.ship.pos.toArray(),
+        shipHp: m.ship.hp,
+        skiffsDefeated: m.skiffsDefeated,
+        boardingProgress: m.boardingProgress,
+        waterActiveTimer: m.ship.waterActiveTimer,
+        waterCooldown: m.ship.waterCooldown,
+        flareCharges: m.ship.flareCharges,
+        flareActiveTimer: m.ship.flareActiveTimer,
+        flareCooldown: m.ship.flareCooldown,
+        activeFlares: engine.fx.flares.length,
+        activeProjectiles: engine.fx.projectiles.length,
+        activeParticles: engine.fx.particles.length,
+        locked: !!engine.lockedTarget,
+        counters: { ...m.statsCounters },
+        skiffs: m.skiffs.map((sk, idx) => {
+          const worldCenter = sk.pos.clone().setY(sk.model.root.position.y + 1.35);
+          const screen = engine.projectToScreen(worldCenter);
+          return {
+            idx,
+            hp: sk.hp,
+            maxHp: sk.maxHp,
+            dist: Number(sk.pos.distanceTo(m.ship.pos).toFixed(1)),
+            pos: sk.pos.toArray(),
+            screen
+          };
+        })
+      };
+    }
+    const tCenter = m.target.pos.clone().setY(m.target.model.root.position.y + 3.6);
+    return {
+      role: 'pirate',
+      playerPos: m.player.pos.toArray(),
+      playerHeading: m.player.heading,
+      playerHp: m.player.hp,
+      targetPos: m.target.pos.toArray(),
+      targetHp: m.target.hp,
+      targetMaxHp: m.target.maxHp,
+      distToTarget: Number(m.player.pos.distanceTo(m.target.pos).toFixed(1)),
+      captureProgress: m.captureProgress,
+      rpgCooldown: m.player.rpgCooldown,
+      activeProjectiles: engine.fx.projectiles.length,
+      locked: !!engine.lockedTarget,
+      counters: { ...m.statsCounters },
+      targetScreen: engine.projectToScreen(tCenter)
+    };
+  },
   // Used by browser verification to inspect hull geometry and close-up views.
   inspectHulls: () => {
     const report = [];

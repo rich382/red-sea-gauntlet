@@ -74,8 +74,11 @@ export class GameEngine {
     this.mouseDown = false;
     this.rightMouseDown = false;
     this.raycaster = new THREE.Raycaster();
-    this.aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2.5);
-    this.aimPoint = new THREE.Vector3(0, 2.5, 60);
+    this.aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.4);
+    this.aimPoint = new THREE.Vector3(0, 1.4, 60);
+    this.lockedTarget = null;
+    this.primaryBurstTimer = 0;
+    this._setupAimIndicators();
 
     this.showcase = null;
     this.mission = null;
@@ -113,7 +116,8 @@ export class GameEngine {
         this.triggerFlares();
       }
       if (code === 'KeyQ' && !e.repeat && !this.paused) {
-        if (this.mode === 'pirate') this.triggerPirateRpg();
+        if (this.mode === 'captain') this.triggerWaterCannon();
+        else if (this.mode === 'pirate') this.triggerPirateRpg();
       }
       if (code === 'Escape' && !e.repeat && this.mode !== 'menu') {
         this.setPaused(!this.paused);
@@ -124,7 +128,7 @@ export class GameEngine {
       this.keys.delete(e.code);
     });
 
-    this.canvas.addEventListener('mousemove', (e) => {
+    window.addEventListener('mousemove', (e) => {
       this.mouseNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.mouseNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
     });
@@ -134,7 +138,10 @@ export class GameEngine {
       if (e.button === 0) this.mouseDown = true;
       if (e.button === 2) {
         this.rightMouseDown = true;
-        if (this.mode === 'pirate' && !this.paused) this.triggerPirateRpg();
+        if (!this.paused) {
+          if (this.mode === 'captain') this.triggerWaterCannon();
+          else if (this.mode === 'pirate') this.triggerPirateRpg();
+        }
       }
     });
 
@@ -143,7 +150,81 @@ export class GameEngine {
       if (e.button === 2) this.rightMouseDown = false;
     });
 
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('contextmenu', (e) => {
+      if (this.mode !== 'menu') e.preventDefault();
+    });
+  }
+
+  _setupAimIndicators() {
+    // 3D water-surface aim reticle (ring + 4 crosshair ticks + center dot)
+    this.aimReticle = new THREE.Group();
+    const ringGeo = new THREE.RingGeometry(2.3, 2.85, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.aimReticleMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.35, 2.2, 2.6),
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const outerRing = new THREE.Mesh(ringGeo, this.aimReticleMat);
+    const dotGeo = new THREE.CircleGeometry(0.45, 16);
+    dotGeo.rotateX(-Math.PI / 2);
+    const dot = new THREE.Mesh(dotGeo, this.aimReticleMat);
+    this.aimReticle.add(outerRing, dot);
+    const tickGeo = new THREE.PlaneGeometry(0.32, 1.45);
+    tickGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const tick = new THREE.Mesh(tickGeo, this.aimReticleMat);
+      tick.position.set(Math.sin(a) * 3.8, 0.02, Math.cos(a) * 3.8);
+      tick.rotation.y = a;
+      this.aimReticle.add(tick);
+    }
+    this.aimReticle.renderOrder = 6;
+    this.aimReticle.visible = false;
+    this.scene.add(this.aimReticle);
+
+    // Glowing target-lock ring around locked skiff / target vessel
+    this.lockRing = new THREE.Group();
+    const lockGeo = new THREE.RingGeometry(4.6, 5.4, 36);
+    lockGeo.rotateX(-Math.PI / 2);
+    this.lockRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(3.0, 0.85, 0.25),
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const lockMesh = new THREE.Mesh(lockGeo, this.lockRingMat);
+    this.lockRing.add(lockMesh);
+    this.lockRing.renderOrder = 6;
+    this.lockRing.visible = false;
+    this.scene.add(this.lockRing);
+  }
+
+  _emitCallout(text, tone = 'info') {
+    if (this.callbacks.onCallout) this.callbacks.onCallout(text, tone);
+  }
+
+  projectToScreen(worldPos) {
+    const v = worldPos.clone().project(this.camera);
+    const visible = v.z >= -1 && v.z <= 1;
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+      ndcX: v.x,
+      ndcY: v.y,
+      visible
+    };
+  }
+
+  _closestPointOnSegment(a, b, p) {
+    const ab = b.clone().sub(a);
+    const lenSq = ab.lengthSq();
+    if (lenSq < 1e-6) return a.clone();
+    const t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / lenSq, 0, 1);
+    return a.clone().addScaledVector(ab, t);
   }
 
   setPaused(flag) {
@@ -162,6 +243,10 @@ export class GameEngine {
     this.fx.clear();
     this.showcase = null;
     this.mission = null;
+    this.lockedTarget = null;
+    this.primaryBurstTimer = 0;
+    if (this.aimReticle) this.aimReticle.visible = false;
+    if (this.lockRing) this.lockRing.visible = false;
     this.camera.fov = 52;
     this.camera.updateProjectionMatrix();
   }
@@ -229,8 +314,12 @@ export class GameEngine {
     this.sky.applyWeather(preset);
     this.ocean.applyWeather(preset, this.waveScale);
 
-    const stats = computeCaptainStats(career.upgrades);
-    const shipModel = createCargoShip(career.upgrades, preset.isNight, 1.0);
+    const effectiveUpgrades = {
+      ...career.upgrades,
+      waterCannon: Math.max(1, career.upgrades.waterCannon || 0)
+    };
+    const stats = computeCaptainStats(effectiveUpgrades);
+    const shipModel = createCargoShip(effectiveUpgrades, preset.isNight, 1.0);
     this.missionEntities.add(shipModel.root);
 
     const port = createDestinationPort(contract.distance);
@@ -254,9 +343,14 @@ export class GameEngine {
         turretCooldown: 0,
         securityCooldown: 0,
         waterCooldown: 0,
+        waterCooldownMax: stats.waterCooldownMax,
+        waterActiveTimer: 0,
+        waterSprayTick: 0,
         lradTimer: 0,
         flareCharges: stats.flareCharges,
         flareCooldown: 0,
+        flareCooldownMax: stats.flareCooldown,
+        flareActiveTimer: 0,
         smokeTimer: 0,
         sprayTimer: 0
       },
@@ -266,6 +360,7 @@ export class GameEngine {
       waveTimer: 2.5,
       skiffsDefeated: 0,
       boardingProgress: 0,
+      statsCounters: { shotsFired: 0, hits: 0, waterCannonUses: 0, flaresLaunched: 0, rpgsDeflected: 0 },
       ended: false
     };
 
@@ -352,40 +447,88 @@ export class GameEngine {
       wingmen,
       port,
       captureProgress: 0,
+      statsCounters: { shotsFired: 0, hits: 0, rpgsFired: 0 },
       ended: false
     };
   }
 
+  triggerPrimaryBurst() {
+    if (this.mode === 'menu' || !this.mission || this.mission.ended || this.paused) return;
+    this.sound.init();
+    this.primaryBurstTimer = 0.45;
+  }
+
   triggerFlares() {
-    if (this.mode !== 'captain' || !this.mission || this.mission.ended) return;
+    if (this.mode !== 'captain' || !this.mission || this.mission.ended || this.paused) return;
+    this.sound.init();
     const s = this.mission.ship;
-    if (s.flareCharges <= 0 || s.flareCooldown > 0) return;
+    if (s.flareCharges <= 0) {
+      this._emitCallout('No flares left — upgrade Flare Pods in Armory', 'warn');
+      return false;
+    }
+    if (s.flareCooldown > 0) return false;
     s.flareCharges -= 1;
     s.flareCooldown = this.mission.stats.flareCooldown;
+    s.flareCooldownMax = this.mission.stats.flareCooldown;
+    s.flareActiveTimer = 3.6;
     const fwd = new THREE.Vector3(Math.sin(s.heading), 0, Math.cos(s.heading));
-    const origin = s.pos.clone().add(new THREE.Vector3(0, 13.5, 0));
-    this.fx.spawnFlareBurst(origin, fwd);
+    const origin = s.pos.clone().add(new THREE.Vector3(0, 12.5, 0));
+    this.fx.spawnFlareBurst(origin, fwd, this.mission.stats.flareRadius || 40);
     this.sound.playFlare();
+    this.mission.statsCounters.flaresLaunched += 1;
+    this._emitCallout(`FLARES DEPLOYED! (${s.flareCharges} left)`, 'amber');
+    this._emitHud();
+    return true;
+  }
+
+  triggerWaterCannon() {
+    if (this.mode !== 'captain' || !this.mission || this.mission.ended || this.paused) return false;
+    this.sound.init();
+    const s = this.mission.ship;
+    const st = this.mission.stats;
+    if (st.waterLevel <= 0) return false;
+    if (s.waterCooldown > 0 && s.waterActiveTimer <= 0) return false;
+    if (s.waterActiveTimer > 0) return true;
+    s.waterActiveTimer = st.waterDuration || 1.75;
+    s.waterCooldown = st.waterCooldownMax || 4.2;
+    s.waterCooldownMax = st.waterCooldownMax || 4.2;
+    s.waterSprayTick = 0;
+    this.mission.statsCounters.waterCannonUses += 1;
+    this.sound.playWaterCannon();
+    this._emitCallout('WATER CANNON ENGAGED!', 'cyan');
+    this._emitHud();
+    return true;
   }
 
   triggerWaterCannonPulse() {
-    this.rightMouseDown = true;
-    setTimeout(() => { this.rightMouseDown = false; }, 350);
+    return this.triggerWaterCannon();
   }
 
   triggerPirateRpg() {
-    if (this.mode !== 'pirate' || !this.mission || this.mission.ended) return;
+    if (this.mode !== 'pirate' || !this.mission || this.mission.ended || this.paused) return false;
+    this.sound.init();
     const p = this.mission.player;
+    const t = this.mission.target;
     const st = this.mission.stats;
-    if (st.rpgLevel <= 0 || p.rpgCooldown > 0) return;
+    if (st.rpgLevel <= 0) {
+      this._emitCallout('RPG-7 not owned — buy in Pirate Hideout', 'warn');
+      return false;
+    }
+    if (p.rpgCooldown > 0) return false;
     p.rpgCooldown = st.rpgCooldown;
-    const dir = this.aimPoint.clone().sub(p.pos);
-    dir.y = 2.5;
-    dir.normalize();
+    const origin = p.pos.clone().add(new THREE.Vector3(0, 2.2, 0));
+    // Smart aim: aim straight at target cargo hull if locked or cursor is close
+    const targetPoint = this.lockedTarget === t
+      ? t.pos.clone().add(new THREE.Vector3(0, 3.6, 0))
+      : this.aimPoint.clone().setY(Math.max(2.6, this.aimPoint.y));
+    const speed = 72;
+    const toTarget = targetPoint.clone().sub(origin);
+    const flightT = toTarget.length() / speed;
+    toTarget.y += 0.5 * 2.2 * flightT * flightT;
+    const dir = toTarget.normalize();
     for (let i = 0; i < st.rpgSalvo; i++) {
-      const spread = new THREE.Vector3((Math.random() - 0.5) * 0.06, 0.03, (Math.random() - 0.5) * 0.06);
-      const vel = dir.clone().add(spread).normalize().multiplyScalar(64);
-      const origin = p.pos.clone().add(new THREE.Vector3(0, 2.0, 0));
+      const spread = new THREE.Vector3((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.015, (Math.random() - 0.5) * 0.03);
+      const vel = dir.clone().add(spread).normalize().multiplyScalar(speed);
       this.fx.spawnProjectile({
         origin,
         velocity: vel,
@@ -394,8 +537,12 @@ export class GameEngine {
         damage: st.rpgDamage
       });
     }
+    this.mission.statsCounters.rpgsFired += st.rpgSalvo;
     this._addShake(0.45);
     this.sound.playRpgLaunch();
+    this._emitCallout('RPG-7 LAUNCHED!', 'amber');
+    this._emitHud();
+    return true;
   }
 
   _spawnCaptainWave() {
@@ -458,9 +605,98 @@ export class GameEngine {
 
   _updateAimPoint() {
     this.raycaster.setFromCamera(this.mouseNdc, this.camera);
+    const originPos = this.mode === 'captain' && this.mission
+      ? this.mission.ship.pos
+      : this.mode === 'pirate' && this.mission
+        ? this.mission.player.pos
+        : new THREE.Vector3();
+
     const hit = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(this.aimPlane, hit)) {
+    const intersected = this.raycaster.ray.intersectPlane(this.aimPlane, hit);
+    if (intersected && hit.distanceTo(this.camera.position) < 420) {
       this.aimPoint.copy(hit);
+    } else {
+      // Aiming near or above horizon: project forward 125m along camera ray
+      this.aimPoint.copy(this.camera.position).addScaledVector(this.raycaster.ray.direction, 125);
+      this.aimPoint.y = 1.6;
+    }
+
+    // Clamp max range from vessel so reticle stays useful
+    const offset = this.aimPoint.clone().sub(originPos);
+    offset.y = 0;
+    if (offset.length() > 190) {
+      offset.setLength(190);
+      this.aimPoint.x = originPos.x + offset.x;
+      this.aimPoint.z = originPos.z + offset.z;
+    }
+
+    // Smart target-lock / generous aim-assist cone
+    this.lockedTarget = null;
+    if (this.mode === 'captain' && this.mission && this.mission.skiffs.length > 0) {
+      let bestSkiff = null;
+      let bestScore = Infinity;
+      for (const sk of this.mission.skiffs) {
+        const skCenter = new THREE.Vector3(sk.pos.x, sk.model.root.position.y + 1.35, sk.pos.z);
+        const proj = this.projectToScreen(skCenter);
+        if (!proj.visible) continue;
+        const ndcDist = Math.hypot(proj.ndcX - this.mouseNdc.x, proj.ndcY - this.mouseNdc.y);
+        const rayDist = this.raycaster.ray.distanceToPoint(skCenter);
+        const hitDist = Math.hypot(sk.pos.x - this.aimPoint.x, sk.pos.z - this.aimPoint.z);
+        if (ndcDist < 0.22 || rayDist < 14 || hitDist < 15) {
+          const score = ndcDist * 100 + rayDist * 0.6;
+          if (score < bestScore) {
+            bestScore = score;
+            bestSkiff = sk;
+          }
+        }
+      }
+      if (bestSkiff) {
+        this.lockedTarget = bestSkiff;
+        const leadDist = bestSkiff.pos.distanceTo(originPos);
+        const leadT = Math.min(0.65, leadDist / 155);
+        const skFwd = new THREE.Vector3(Math.sin(bestSkiff.heading), 0, Math.cos(bestSkiff.heading));
+        this.aimPoint.set(
+          bestSkiff.pos.x + skFwd.x * bestSkiff.speed * leadT * 0.45,
+          bestSkiff.model.root.position.y + 1.35,
+          bestSkiff.pos.z + skFwd.z * bestSkiff.speed * leadT * 0.45
+        );
+      }
+    } else if (this.mode === 'pirate' && this.mission) {
+      const t = this.mission.target;
+      const tCenter = new THREE.Vector3(t.pos.x, t.model.root.position.y + 3.4, t.pos.z);
+      const proj = this.projectToScreen(tCenter);
+      if (proj.visible) {
+        const ndcDist = Math.hypot(proj.ndcX - this.mouseNdc.x, proj.ndcY - this.mouseNdc.y);
+        const rayDist = this.raycaster.ray.distanceToPoint(tCenter);
+        if (ndcDist < 0.28 || rayDist < 22) {
+          this.lockedTarget = t;
+          this.aimPoint.copy(tCenter);
+        }
+      }
+    }
+
+    // Update 3D water-surface aim reticle & target-lock ring
+    if (this.mode !== 'menu' && this.mission && !this.mission.ended) {
+      const waveY = sampleWave(this.aimPoint.x, this.aimPoint.z, this.time, this.waveScale).height;
+      this.aimReticle.visible = true;
+      this.aimReticle.position.set(this.aimPoint.x, waveY + 0.45, this.aimPoint.z);
+      this.aimReticle.rotation.y = this.time * 1.4;
+      const locked = !!this.lockedTarget;
+      this.aimReticleMat.color.setRGB(locked ? 3.2 : 0.35, locked ? 0.95 : 2.3, locked ? 0.25 : 2.6);
+
+      if (locked) {
+        const targetPos = this.lockedTarget.pos;
+        const tWaveY = sampleWave(targetPos.x, targetPos.z, this.time, this.waveScale).height;
+        this.lockRing.visible = true;
+        this.lockRing.position.set(targetPos.x, tWaveY + 0.55, targetPos.z);
+        const ringScale = this.mode === 'pirate' ? 2.4 : 1.0 + Math.sin(this.time * 8) * 0.08;
+        this.lockRing.scale.setScalar(ringScale);
+      } else {
+        this.lockRing.visible = false;
+      }
+    } else {
+      this.aimReticle.visible = false;
+      this.lockRing.visible = false;
     }
   }
 
@@ -544,62 +780,111 @@ export class GameEngine {
       t.swivel.rotation.y = Math.atan2(dx, dz) - s.heading;
     }
 
-    // Player primary fire (.50 cal turrets)
+    // Player primary fire (.50 cal turrets) — true 3D ballistics with gravity compensation
     s.turretCooldown = Math.max(0, s.turretCooldown - dt);
-    if ((this.mouseDown || this.keys.has('Space')) && s.turretCooldown <= 0) {
+    this.primaryBurstTimer = Math.max(0, this.primaryBurstTimer - dt);
+    const firingPrimary = this.mouseDown || this.keys.has('Space') || this.primaryBurstTimer > 0;
+    if (firingPrimary && s.turretCooldown <= 0) {
       s.turretCooldown = 1 / st.turretFireRate;
+      const projSpeed = 155;
       for (const t of s.model.turrets) {
         const muzzleWorld = t.muzzleOffset.clone();
         t.swivel.localToWorld(muzzleWorld);
-        const dir = this.aimPoint.clone().sub(muzzleWorld);
-        dir.y = Math.max(-0.22, Math.min(0.15, dir.y / Math.max(1, dir.length())));
-        dir.normalize();
-        dir.x += (Math.random() - 0.5) * 0.025;
-        dir.z += (Math.random() - 0.5) * 0.025;
+        const targetVec = this.aimPoint.clone().sub(muzzleWorld);
+        const dist = Math.max(1, targetVec.length());
+        const flightTime = dist / projSpeed;
+        // Compensate for bullet gravity drop (2.8 m/s^2 in fx.js)
+        targetVec.y += 0.5 * 2.8 * flightTime * flightTime;
+        const dir = targetVec.normalize();
+        dir.x += (Math.random() - 0.5) * 0.014;
+        dir.y += (Math.random() - 0.5) * 0.008;
+        dir.z += (Math.random() - 0.5) * 0.014;
         dir.normalize();
         this.fx.spawnMuzzleFlash(muzzleWorld);
         this.fx.spawnProjectile({
           origin: muzzleWorld,
-          velocity: dir.multiplyScalar(120),
+          velocity: dir.multiplyScalar(projSpeed),
           owner: 'player',
           type: 'bullet',
           damage: st.turretDamage
         });
+        m.statsCounters.shotsFired += 1;
       }
-      this._addShake(0.12);
+      this._addShake(0.09);
       this.sound.playGunshot(true);
     }
 
-    // High-Pressure Water Cannon
+    // High-Pressure Water Cannon (Q / RMB / HUD button -> 1.75s+ unmistakable pressurized stream)
     s.waterCooldown = Math.max(0, s.waterCooldown - dt);
-    const waterActive = st.waterLevel > 0 && (this.rightMouseDown || this.keys.has('KeyQ'));
-    if (waterActive && s.waterCooldown <= 0) {
-      s.waterCooldown = 0.09;
-      this.sound.playWaterCannon();
-      for (const mon of s.model.waterMonitors) {
-        const origin = new THREE.Vector3();
-        mon.getWorldPosition(origin);
-        let targetPos = this.aimPoint;
-        let closestDist = st.waterRange + 15;
-        for (const sk of m.skiffs) {
-          const d = sk.pos.distanceTo(origin);
-          if (d < closestDist) { closestDist = d; targetPos = sk.pos; }
+    if ((this.rightMouseDown || this.keys.has('KeyQ')) && s.waterCooldown <= 0 && s.waterActiveTimer <= 0 && st.waterLevel > 0) {
+      this.triggerWaterCannon();
+    }
+    if (s.waterActiveTimer > 0) {
+      s.waterActiveTimer = Math.max(0, s.waterActiveTimer - dt);
+      s.waterSprayTick -= dt;
+      // Pick best target: closest skiff within extended range, else aimPoint
+      let jetTarget = this.aimPoint.clone();
+      let closestSkiff = null;
+      let closestDist = st.waterRange + 35;
+      for (const sk of m.skiffs) {
+        const d = sk.pos.distanceTo(s.pos);
+        if (d < closestDist) { closestDist = d; closestSkiff = sk; }
+      }
+      if (closestSkiff) jetTarget.copy(closestSkiff.pos);
+
+      if (s.waterSprayTick <= 0) {
+        s.waterSprayTick = 0.055;
+        const origins = [];
+        if (s.model.waterMonitors && s.model.waterMonitors.length > 0) {
+          for (const mon of s.model.waterMonitors) {
+            const origin = new THREE.Vector3();
+            mon.getWorldPosition(origin);
+            origins.push(origin);
+          }
+        } else {
+          origins.push(
+            s.pos.clone().addScaledVector(right, 6.0).add(new THREE.Vector3(0, 5.4, 0)),
+            s.pos.clone().addScaledVector(right, -6.0).add(new THREE.Vector3(0, 5.4, 0))
+          );
         }
-        const dir = targetPos.clone().sub(origin);
-        dir.y = 0;
-        if (dir.lengthSq() > 0.1) {
-          dir.normalize();
-          this.fx.spawnWaterJet(origin, dir, 44);
+        for (const origin of origins) {
+          const dir = jetTarget.clone().sub(origin);
+          dir.y = 0;
+          if (dir.lengthSq() > 0.1) {
+            dir.normalize();
+            this.fx.spawnWaterJet(origin, dir, 54);
+          }
+        }
+        // Foaming impact splash on water / target
+        const splashDist = Math.min(st.waterRange, Math.max(16, jetTarget.distanceTo(s.pos)));
+        const splashDir = jetTarget.clone().sub(s.pos);
+        splashDir.y = 0;
+        if (splashDir.lengthSq() > 0.1) {
+          splashDir.normalize();
+          const splashPos = s.pos.clone().addScaledVector(splashDir, splashDist);
+          splashPos.y = sampleWave(splashPos.x, splashPos.z, this.time, this.waveScale).height + 0.2;
+          if (Math.random() < 0.65) this.fx.spawnWaterSplash(splashPos, false);
         }
       }
+
+      // Strong physical knockback, boarding reduction & spray damage to skiffs in range
+      const hadHighBoarding = m.boardingProgress > 18;
+      let pushedAny = false;
       for (const sk of m.skiffs) {
         const toSkiff = sk.pos.clone().sub(s.pos);
         toSkiff.y = 0;
         const d = toSkiff.length();
-        if (d < st.waterRange) {
+        if (d < st.waterRange + 12) {
           toSkiff.normalize();
-          sk.knockbackVel.addScaledVector(toSkiff, st.waterForce * 0.85);
-          sk.hp -= 2.5 * st.waterLevel;
+          sk.knockbackVel.addScaledVector(toSkiff, st.waterForce * 1.45 * dt * 8);
+          sk.hp -= 14 * st.waterLevel * dt;
+          pushedAny = true;
+        }
+      }
+      if (pushedAny && m.boardingProgress > 0) {
+        m.boardingProgress = Math.max(0, m.boardingProgress - 32 * dt);
+        if (hadHighBoarding && m.boardingProgress <= 18) {
+          this._emitCallout('BOARDING REPELLED!', 'green');
         }
       }
     }
@@ -636,6 +921,7 @@ export class GameEngine {
     }
 
     s.flareCooldown = Math.max(0, s.flareCooldown - dt);
+    s.flareActiveTimer = Math.max(0, s.flareActiveTimer - dt);
 
     m.waveTimer -= dt;
     if (m.waveTimer <= 0 && m.waveIndex < m.contract.totalWaves) {
@@ -647,12 +933,14 @@ export class GameEngine {
     for (let i = m.skiffs.length - 1; i >= 0; i--) {
       const sk = m.skiffs[i];
       if (sk.hp <= 0) {
-        this.fx.spawnExplosion(sk.pos, 1.05);
+        this.fx.spawnExplosion(sk.pos, 1.25);
         this._addShake(0.65);
         this.sound.playExplosion();
         this.missionEntities.remove(sk.model.root);
         m.skiffs.splice(i, 1);
         m.skiffsDefeated += 1;
+        if (this.lockedTarget === sk) this.lockedTarget = null;
+        this._emitCallout(`SKIFF SUNK! +${m.contract.skiffBonus.toLocaleString()}`, 'green');
         continue;
       }
 
@@ -745,8 +1033,25 @@ export class GameEngine {
     this.fx.update(dt, sampleWave, this.time, this.waveScale, (pr) => {
       if (pr.owner === 'player' || pr.owner === 'ally') {
         for (const sk of m.skiffs) {
-          if (pr.mesh.position.distanceTo(sk.pos) < 5.2) {
+          const skCenter = new THREE.Vector3(sk.pos.x, sk.model.root.position.y + 1.35, sk.pos.z);
+          const closest = this._closestPointOnSegment(pr.prevPos, pr.mesh.position, skCenter);
+          const horizDist = Math.hypot(closest.x - skCenter.x, closest.z - skCenter.z);
+          const vertDist = Math.abs(closest.y - skCenter.y);
+          if (horizDist < 6.4 && vertDist < 4.6) {
             sk.hp -= pr.damage;
+            if (pr.owner === 'player') {
+              m.statsCounters.hits += 1;
+              if (this.callbacks.onHitFeedback) {
+                const proj = this.projectToScreen(skCenter.clone().add(new THREE.Vector3(0, 1.8, 0)));
+                this.callbacks.onHitFeedback({
+                  x: proj.x,
+                  y: proj.y,
+                  damage: Math.round(pr.damage),
+                  isKill: sk.hp <= 0
+                });
+              }
+            }
+            this.sound.playHullHit();
             return true;
           }
         }
@@ -762,7 +1067,29 @@ export class GameEngine {
         }
       }
       return false;
+    }, () => {
+      m.statsCounters.rpgsDeflected += 1;
+      this._emitCallout('FLARES DEPLOYED — RPG DEFLECTED!', 'amber');
     });
+
+    // Update projected 2D skiff health bars
+    if (this.callbacks.onOverlayUpdate) {
+      const bars = [];
+      for (const sk of m.skiffs) {
+        const top = new THREE.Vector3(sk.pos.x, sk.model.root.position.y + 3.4, sk.pos.z);
+        const proj = this.projectToScreen(top);
+        if (proj.visible) {
+          bars.push({
+            x: proj.x,
+            y: proj.y,
+            hp: Math.max(0, sk.hp),
+            maxHp: sk.maxHp,
+            locked: this.lockedTarget === sk
+          });
+        }
+      }
+      this.callbacks.onOverlayUpdate(bars);
+    }
 
     this.sound.updateEngine(s.speed / st.maxSpeed, false, true);
 
@@ -880,21 +1207,31 @@ export class GameEngine {
 
     p.fireCooldown = Math.max(0, p.fireCooldown - dt);
     p.rpgCooldown = Math.max(0, p.rpgCooldown - dt);
-    if ((this.mouseDown || this.keys.has('Space')) && p.fireCooldown <= 0) {
+    this.primaryBurstTimer = Math.max(0, this.primaryBurstTimer - dt);
+    if ((this.mouseDown || this.keys.has('Space') || this.primaryBurstTimer > 0) && p.fireCooldown <= 0) {
       p.fireCooldown = 1 / st.fireRate;
-      const origin = p.pos.clone().add(new THREE.Vector3(0, 1.9, 0));
-      const dir = this.aimPoint.clone().sub(origin);
-      dir.y = 0.06;
+      const origin = p.pos.clone().add(new THREE.Vector3(0, 2.0, 0));
+      const projSpeed = 145;
+      const targetPt = this.lockedTarget === t
+        ? t.pos.clone().add(new THREE.Vector3(0, 3.6, 0))
+        : this.aimPoint.clone().setY(Math.max(2.2, this.aimPoint.y));
+      const toT = targetPt.sub(origin);
+      const flightT = Math.max(0.01, toT.length() / projSpeed);
+      toT.y += 0.5 * 2.8 * flightT * flightT;
+      const dir = toT.normalize();
+      dir.x += (Math.random() - 0.5) * 0.018;
+      dir.z += (Math.random() - 0.5) * 0.018;
       dir.normalize();
       this.fx.spawnMuzzleFlash(origin);
       this.fx.spawnProjectile({
         origin,
-        velocity: dir.multiplyScalar(112),
+        velocity: dir.multiplyScalar(projSpeed),
         owner: 'player',
         type: 'bullet',
         damage: st.bulletDamage
       });
-      this._addShake(0.08);
+      m.statsCounters.shotsFired += 1;
+      this._addShake(0.06);
       this.sound.playGunshot(false);
     }
 
@@ -988,12 +1325,28 @@ export class GameEngine {
 
     this.fx.update(dt, sampleWave, this.time, this.waveScale, (pr) => {
       if (pr.owner === 'player' || pr.owner === 'ally') {
-        if (Math.hypot(pr.mesh.position.x - t.pos.x, pr.mesh.position.z - t.pos.z) < 13 && pr.mesh.position.y < 15) {
+        const tCenter = new THREE.Vector3(t.pos.x, t.model.root.position.y + 4.0, t.pos.z);
+        const closest = this._closestPointOnSegment(pr.prevPos, pr.mesh.position, tCenter);
+        if (Math.hypot(closest.x - t.pos.x, closest.z - t.pos.z) < 15.5 && closest.y < 16) {
           t.hp = Math.max(10, t.hp - pr.damage);
+          if (pr.owner === 'player') {
+            m.statsCounters.hits += 1;
+            if (this.callbacks.onHitFeedback) {
+              const proj = this.projectToScreen(closest.clone().add(new THREE.Vector3(0, 2.5, 0)));
+              this.callbacks.onHitFeedback({
+                x: proj.x,
+                y: proj.y,
+                damage: Math.round(pr.damage),
+                isKill: false,
+                isRpg: pr.type === 'rpg'
+              });
+            }
+          }
           if (pr.type === 'rpg') {
             t.suppressedTimer = 4.0;
             this._addShake(0.7);
             this.sound.playExplosion();
+            this._emitCallout('RPG DIRECT HIT! TURRETS SUPPRESSED', 'amber');
           } else {
             this.sound.playHullHit();
           }
@@ -1016,6 +1369,13 @@ export class GameEngine {
       return false;
     });
 
+    if (this.callbacks.onOverlayUpdate) {
+      const top = new THREE.Vector3(t.pos.x, t.model.root.position.y + 11.5, t.pos.z);
+      const proj = this.projectToScreen(top);
+      this.callbacks.onOverlayUpdate(proj.visible ? [{
+        x: proj.x, y: proj.y, hp: Math.max(0, t.hp), maxHp: t.maxHp, locked: this.lockedTarget === t, large: true
+      }] : []);
+    }
     this.sound.updateEngine(p.speed / st.maxSpeed, true, true);
 
     const targetDistToPort = Math.max(0, m.contract.escapeDistance - t.pos.z);
@@ -1137,7 +1497,13 @@ export class GameEngine {
         skiffsDefeated: m.skiffsDefeated,
         flareCharges: s.flareCharges,
         flareCooldown: s.flareCooldown,
-        waterLevel: m.stats.waterLevel
+        flareCooldownMax: s.flareCooldownMax || m.stats.flareCooldown,
+        flareActiveTimer: s.flareActiveTimer || 0,
+        waterLevel: m.stats.waterLevel,
+        waterCooldown: s.waterCooldown,
+        waterCooldownMax: s.waterCooldownMax || m.stats.waterCooldownMax,
+        waterActiveTimer: s.waterActiveTimer || 0,
+        firingPrimary: this.mouseDown || this.keys.has('Space') || this.primaryBurstTimer > 0
       });
     } else {
       const p = m.player;
@@ -1157,6 +1523,8 @@ export class GameEngine {
         distToTarget: Math.round(p.pos.distanceTo(t.pos)),
         rpgLevel: m.stats.rpgLevel,
         rpgCooldown: p.rpgCooldown,
+        rpgCooldownMax: m.stats.rpgCooldown,
+        firingPrimary: this.mouseDown || this.keys.has('Space') || this.primaryBurstTimer > 0,
         wingmenAlive: m.wingmen.length
       });
     }
