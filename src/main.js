@@ -21,11 +21,14 @@ import {
 } from './state/career.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { GameEngine } from './game/engine.js';
+import { preloadVesselModels } from './game/models.js';
 
 const $ = (id) => document.getElementById(id);
 
 let currentCareer = null;
 const sound = new SoundEngine();
+
+await preloadVesselModels();
 
 const engine = new GameEngine(
   $('game-canvas'),
@@ -656,8 +659,14 @@ window.__RSG = {
   inspectHulls: () => {
     const report = [];
     engine.scene.traverse((obj) => {
-      if (!obj.isMesh || !obj.name.endsWith('-hull-continuous')) return;
+      const hullNamed = obj.name.includes('hull-continuous')
+        || (obj.parent && obj.parent.name && obj.parent.name.includes('hull-continuous'));
+      if (!obj.isMesh || !obj.visible || !hullNamed) return;
+      let hidden = false;
+      obj.traverseAncestors((parent) => { if (!parent.visible) hidden = true; });
+      if (hidden) return;
       const pos = obj.geometry.attributes.position;
+      if (!obj.geometry.index) return;
       const idx = obj.geometry.index.array;
       const ids = new Map();
       const vertexId = (i) => {

@@ -7,6 +7,7 @@ export default defineConfig({
     assetsDir: 'assets',
     sourcemap: false,
     minify: 'esbuild',
+    target: 'es2022',
     rollupOptions: {
       output: {
         manualChunks: undefined

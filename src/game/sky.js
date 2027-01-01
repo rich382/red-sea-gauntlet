@@ -237,7 +237,7 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
     if (envRT) envRT.dispose();
     envRT = pmrem.fromScene(envScene, 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = preset.envIntensity ?? 0.42;
+    scene.environmentIntensity = preset.envIntensity ?? 0.64;
   }
 
   applyWeather(weatherPreset);

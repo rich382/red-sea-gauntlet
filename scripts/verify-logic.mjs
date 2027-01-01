@@ -118,6 +118,22 @@ const resJs = await worker.fetch(new Request('https://example.com/' + jsMatch[0]
 assert.equal(resJs.status, 200);
 assert.match(resJs.headers.get('Content-Type') || '', /javascript/);
 
+const modelNames = [
+  'cargo-ship.glb',
+  'pirate-skiff.glb',
+  'turret-50cal.glb',
+  'water-cannon.glb',
+  'port-crane.glb'
+];
+for (const name of modelNames) {
+  const resModel = await worker.fetch(new Request('https://example.com/models/' + name));
+  assert.equal(resModel.status, 200, name + ' must be served');
+  assert.equal(resModel.headers.get('Content-Type'), 'model/gltf-binary');
+  const buf = Buffer.from(await resModel.arrayBuffer());
+  assert.equal(buf.subarray(0, 4).toString('utf8'), 'glTF', name + ' must be a binary glTF');
+  assert.ok(buf.length > 1000, name + ' must contain mesh data');
+}
+
 
 // 7. Wave director schedules span the voyage and escalate by route
 for (const c of CAPTAIN_CONTRACTS) {

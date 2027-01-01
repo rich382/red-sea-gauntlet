@@ -149,6 +149,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     h += noise(p * 0.28 + vec2(t * 0.42, t * 0.25)) * 0.48;
     h += noise(p * 0.68 - vec2(t * 0.36, -t * 0.48)) * 0.28;
     h += noise(p * 1.45 + vec2(-t * 0.58, t * 0.52)) * 0.15;
+    h += noise(p * 2.35 - vec2(t * 0.72, t * 0.41)) * 0.08;
     h += sin(dot(p, vec2(2.1, 1.4)) - t * 2.4) * 0.045 + sin(dot(p, vec2(-1.7, 2.3)) - t * 2.8) * 0.045;
     return h;
   }
@@ -172,7 +173,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Realistic Schlick Fresnel (F0 = 0.02 for seawater)
     float NdotV = max(dot(N, V), 0.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 4.8);
+    float fresnel = 0.025 + 0.975 * pow(1.0 - NdotV, 4.4);
 
     // True sky reflection gradient based on reflected ray elevation
     vec3 R = reflect(-V, N);
@@ -198,8 +199,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Crisp dual-lobe sun specular glitter dancing on the micro-ripples
     vec3 H = normalize(L + V);
     float NdotH = max(dot(N, H), 0.0);
-    float glitter = pow(NdotH, 420.0) * 4.8;
-    float sunPath = pow(NdotH, 52.0) * 0.34;
+    float glitter = pow(NdotH, 480.0) * 5.6;
+    float sunPath = pow(NdotH, 46.0) * 0.40;
     col += uSunColor * (glitter + sunPath);
 
     // Lacy wind-streaked whitecap foam on steep crests

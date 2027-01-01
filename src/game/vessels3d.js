@@ -13,6 +13,7 @@ import {
   getBridgeGlassMaterial,
   getWakeTexture
 } from './textures.js';
+import { cloneModel, isModelReady, tintSkiffHull } from './models.js';
 
 // Build one closed solid from complete cross-sectional loops.
 // Each loop starts at the port gunwale, runs down the port side, across the keel,
@@ -314,7 +315,7 @@ function createWakeRibbon(width, length, zStart) {
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.84,
     depthWrite: false
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -601,6 +602,19 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
   craneGroup.add(cranePed, craneCab, craneBoom, cable);
   root.add(craneGroup);
 
+  const proceduralVisuals = root.children.slice();
+  let visualRadar = radarPivot;
+  if (isModelReady('cargoShip')) {
+    const gltfShip = cloneModel('cargoShip');
+    if (gltfShip) {
+      for (const child of proceduralVisuals) child.visible = false;
+      gltfShip.name = 'cargo-ship-glb';
+      root.add(gltfShip);
+      const gltfRadar = gltfShip.getObjectByName('radarPivot');
+      if (gltfRadar) visualRadar = gltfRadar;
+    }
+  }
+
   // === DYNAMIC VISIBLE UPGRADES (Flush-mounted, zero floating gaps!) ===
   const turrets = [];
 
@@ -634,25 +648,43 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
     const mount = new THREE.Group();
     mount.position.set(tx, ty, tz);
 
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.46, 0.95, 10), darkMetal);
-    mount.add(ped);
+    let swivel = null;
+    let muzzleOffset = new THREE.Vector3(0, 0.28, 2.75);
+    if (isModelReady('turret')) {
+      const gun = cloneModel('turret');
+      if (gun) {
+        swivel = gun.getObjectByName('swivel') || gun;
+        const muzzle = gun.getObjectByName('muzzle');
+        mount.add(gun);
+        if (muzzle && swivel) {
+          muzzle.updateWorldMatrix(true, false);
+          swivel.updateWorldMatrix(true, false);
+          muzzle.getWorldPosition(muzzleOffset);
+          swivel.worldToLocal(muzzleOffset);
+        }
+      }
+    }
+    if (!swivel) {
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.46, 0.95, 10), darkMetal);
+      mount.add(ped);
 
-    const swivel = new THREE.Group();
-    swivel.position.y = 0.60;
-    const shield = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.92, 0.14), darkMetal);
-    shield.position.set(0, 0.22, 0.35);
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 1.1), darkMetal);
-    receiver.position.set(0, 0.26, 0.55);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.095, 2.35, 8), chromeMat);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.28, 1.55);
-    const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.42), ammoGreen);
-    ammoBox.position.set(-0.34, 0.22, 0.55);
-    swivel.add(shield, receiver, barrel, ammoBox);
+      swivel = new THREE.Group();
+      swivel.position.y = 0.60;
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.92, 0.14), darkMetal);
+      shield.position.set(0, 0.22, 0.35);
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 1.1), darkMetal);
+      receiver.position.set(0, 0.26, 0.55);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.095, 2.35, 8), chromeMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.28, 1.55);
+      const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.42), ammoGreen);
+      ammoBox.position.set(-0.34, 0.22, 0.55);
+      swivel.add(shield, receiver, barrel, ammoBox);
+      mount.add(swivel);
+    }
 
-    mount.add(swivel);
     root.add(mount);
-    turrets.push({ mount, swivel, muzzleOffset: new THREE.Vector3(0, 0.28, 2.75) });
+    turrets.push({ mount, swivel, muzzleOffset });
   }
 
   // 3. Fire-Monitor Water Cannons seated on gunwales
@@ -668,13 +700,24 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
       const [mx, my, mz] = monitorSpots[i];
       const mGroup = new THREE.Group();
       mGroup.position.set(mx, my, mz);
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.9, 8), redMonitorMat);
-      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), redMonitorMat);
-      elbow.position.y = 0.48;
-      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.19, 1.25, 8), chromeMat);
-      nozzle.rotation.z = mx < 0 ? Math.PI / 2.5 : -Math.PI / 2.5;
-      nozzle.position.set(mx < 0 ? -0.45 : 0.45, 0.55, 0);
-      mGroup.add(stand, elbow, nozzle);
+      let usedGltf = false;
+      if (isModelReady('waterCannon')) {
+        const cannon = cloneModel('waterCannon');
+        if (cannon) {
+          cannon.rotation.y = mx < 0 ? Math.PI / 2 : -Math.PI / 2;
+          mGroup.add(cannon);
+          usedGltf = true;
+        }
+      }
+      if (!usedGltf) {
+        const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.9, 8), redMonitorMat);
+        const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), redMonitorMat);
+        elbow.position.y = 0.48;
+        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.19, 1.25, 8), chromeMat);
+        nozzle.rotation.z = mx < 0 ? Math.PI / 2.5 : -Math.PI / 2.5;
+        nozzle.position.set(mx < 0 ? -0.45 : 0.45, 0.55, 0);
+        mGroup.add(stand, elbow, nozzle);
+      }
       root.add(mGroup);
       waterMonitors.push(mGroup);
     }
@@ -771,7 +814,7 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
 
   return {
     root,
-    radarPivot,
+    radarPivot: visualRadar,
     turrets,
     waterMonitors,
     lradRing,
@@ -875,6 +918,25 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
   gunPivot.add(post, gunBody, gunBarrel);
   root.add(gunPivot);
 
+  const proceduralSkiffVisuals = root.children.filter((child) => child !== gunPivot);
+  let visualGun = gunPivot;
+  if (isModelReady('pirateSkiff')) {
+    const gltfSkiff = cloneModel('pirateSkiff');
+    if (gltfSkiff) {
+      for (const child of proceduralSkiffVisuals) child.visible = false;
+      tintSkiffHull(gltfSkiff, accent);
+      const motorL = gltfSkiff.getObjectByName('motor_L');
+      if (motorL && motorCount < 2) motorL.visible = false;
+      const gltfGun = gltfSkiff.getObjectByName('gunPivot');
+      if (gltfGun) {
+        gunPivot.visible = false;
+        visualGun = gltfGun;
+      }
+      gltfSkiff.name = 'pirate-skiff-glb';
+      root.add(gltfSkiff);
+    }
+  }
+
   // Reinforced hull rub-rails if upgraded
   if ((upgrades.skiffHull || 0) > 0) {
     for (const side of [-1, 1]) {
@@ -930,7 +992,7 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
     root.add(band);
   }
 
-  return { root, gunPivot, wake };
+  return { root, gunPivot: visualGun, wake };
 }
 
 export function createDestinationPort(distanceZ) {
@@ -954,6 +1016,15 @@ export function createDestinationPort(distanceZ) {
   }
 
   for (const cx of [-72, 0, 72]) {
+    if (isModelReady('portCrane')) {
+      const gltfCrane = cloneModel('portCrane');
+      if (gltfCrane) {
+        gltfCrane.position.set(cx, 7.5, 22);
+        gltfCrane.rotation.y = Math.PI;
+        port.add(gltfCrane);
+        continue;
+      }
+    }
     const crane = new THREE.Group();
     crane.position.set(cx, 7.5, 22);
     const legGeo = new THREE.BoxGeometry(1.9, 36, 1.9);
