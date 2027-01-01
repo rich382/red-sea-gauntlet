@@ -6,101 +6,267 @@
 import * as THREE from 'three';
 import {
   getContainerMaterial,
-  getHullSteelMaterial,
+  getUnifiedHullMaterial,
+  CARGO_HULL_TEXTURE_RANGE,
   getDeckMaterial,
   getPangaHullMaterial,
   getBridgeGlassMaterial,
   getWakeTexture
 } from './textures.js';
 
-// Watertight outward-wound lofted marine hull builder.
-// Cross-section ring j = 0..6 runs from port gunwale (-X) -> port mid -> port bilge -> keel (0) -> stbd bilge -> stbd mid -> stbd gunwale (+X).
-// With stations i increasing along +Z (stern -> bow), (a, d, b) and (b, d, c) wind strictly OUTWARD!
-function buildLoftedHull(stations, capTop = true) {
-  const cols = 7;
+// Build one closed solid from complete cross-sectional loops.
+// Each loop starts at the port gunwale, runs down the port side, across the keel,
+// up the starboard side, and back across the deck to the port gunwale.
+// Caps share exactly the same coordinates as the boundary of the hull.
+function subdivideStations(stations, steps = 3) {
+  const result = [];
+  const keys = Object.keys(stations[0]);
+  for (let i = 0; i < stations.length - 1; i++) {
+    const a = stations[i];
+    const b = stations[i + 1];
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      const s = {};
+      for (const key of keys) s[key] = a[key] + (b[key] - a[key]) * t;
+      result.push(s);
+    }
+  }
+  result.push({ ...stations[stations.length - 1] });
+  return result;
+}
+
+function assembleClosedHull(loops, outerEdges, hullUV, deckUV) {
   const positions = [];
   const uvs = [];
   const indices = [];
+  const groups = [[], []];
+  const count = loops.length;
+  const n = loops[0].length;
 
-  for (let i = 0; i < stations.length; i++) {
-    const s = stations[i];
-    const u = i / (stations.length - 1);
-    const hb = s.halfBeam;
-    const fl = s.flare ?? hb;
-    const kh = s.keelHalf ?? hb * 0.45;
-    const yMid = s.yBottom + (s.yTop - s.yBottom) * 0.52;
-    const yBilge = s.yBottom + (s.yTop - s.yBottom) * 0.16;
+  const addVertex = (p, uv) => {
+    positions.push(p[0], p[1], p[2]);
+    uvs.push(uv[0], uv[1]);
+    return positions.length / 3 - 1;
+  };
 
-    const ring = [
-      [-fl, s.yTop],
-      [-hb, yMid],
-      [-kh, yBilge],
-      [0, s.yBottom],
-      [kh, yBilge],
-      [hb, yMid],
-      [fl, s.yTop]
-    ];
-
-    for (let j = 0; j < cols; j++) {
-      positions.push(ring[j][0], ring[j][1], s.z);
-      // Clean horizontal UV mapping along hull length (u) and vertical (v from top=0 to keel=1)
-      const v = Math.abs(j - 3) === 3 ? 0.0 : Math.abs(j - 3) === 2 ? 0.42 : Math.abs(j - 3) === 1 ? 0.78 : 1.0;
-      uvs.push(u * 2.0, v);
+  for (let material = 0; material < 2; material++) {
+    const base = positions.length / 3;
+    for (let i = 0; i < count; i++) {
+      for (let j = 0; j < n; j++) {
+        const p = loops[i][j];
+        const u = i / (count - 1);
+        const sideU = j <= outerEdges ? j / outerEdges : 0;
+        const uv = material === 0 ? hullUV(p, u, i, sideU) : deckUV(p, u);
+        addVertex(p, uv);
+      }
+    }
+    const startEdge = material === 0 ? 0 : outerEdges;
+    const endEdge = material === 0 ? outerEdges : n;
+    for (let i = 0; i < count - 1; i++) {
+      for (let j = startEdge; j < endEdge; j++) {
+        const jn = (j + 1) % n;
+        const a = base + i * n + j;
+        const b = base + (i + 1) * n + j;
+        const c = base + (i + 1) * n + jn;
+        const d = base + i * n + jn;
+        groups[material].push(a, d, b, b, d, c);
+      }
     }
   }
 
-  for (let i = 0; i < stations.length - 1; i++) {
-    for (let j = 0; j < cols - 1; j++) {
-      const a = i * cols + j;
-      const b = (i + 1) * cols + j;
-      const c = (i + 1) * cols + (j + 1);
-      const d = i * cols + (j + 1);
-      // Strictly OUTWARD-facing normals!
-      indices.push(a, d, b);
-      indices.push(b, d, c);
+  // Closed stern and bow caps. Ear clipping also handles recessed skiff cockpits.
+  for (const end of [0, count - 1]) {
+    const loop = loops[end];
+    const base = positions.length / 3;
+    for (const p of loop) {
+      addVertex(p, hullUV(p, end === 0 ? 0.08 : 0.92, end, 0.5, true));
     }
-  }
-
-  // Solid enclosed transom stern cap at station 0 (normal facing -Z)
-  const s0 = stations[0];
-  const sternBase = positions.length / 3;
-  positions.push(0, (s0.yBottom + s0.yTop) * 0.55, s0.z);
-  uvs.push(0.5, 0.5);
-  for (let j = 0; j < cols; j++) {
-    positions.push(positions[j * 3], positions[j * 3 + 1], positions[j * 3 + 2]);
-    uvs.push(j / (cols - 1), 0.5);
-  }
-  for (let j = 0; j < cols - 1; j++) {
-    indices.push(sternBase, sternBase + 1 + j + 1, sternBase + 1 + j);
-  }
-
-  // Optional solid flat deck cap (normal facing +Y)
-  if (capTop) {
-    const deckBase = positions.length / 3;
-    for (let i = 0; i < stations.length; i++) {
-      const s = stations[i];
-      const fl = s.flare ?? s.halfBeam;
-      const u = i / (stations.length - 1);
-      positions.push(-fl, s.yTop, s.z);
-      uvs.push(0, u * 3);
-      positions.push(fl, s.yTop, s.z);
-      uvs.push(1, u * 3);
-    }
-    for (let i = 0; i < stations.length - 1; i++) {
-      const l0 = deckBase + i * 2;
-      const r0 = l0 + 1;
-      const l1 = l0 + 2;
-      const r1 = l0 + 3;
-      // Normal facing +Y: (-X, +Z) x (+X, 0) -> wait: (l1 - l0) = +Z, (r0 - l0) = +X; (+Z) x (+X) = +Y!
-      indices.push(l0, l1, r0);
-      indices.push(r0, l1, r1);
+    const contour = loop.map(p => new THREE.Vector2(p[0], p[1]));
+    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+    for (const face of faces) {
+      let [a, b, c] = face;
+      const A = loop[a], B = loop[b], C = loop[c];
+      const nz = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+      const wantPositive = end !== 0;
+      if ((nz > 0) !== wantPositive) [b, c] = [c, b];
+      groups[0].push(base + a, base + b, base + c);
     }
   }
 
   const geo = new THREE.BufferGeometry();
+  for (let material = 0; material < 2; material++) {
+    const start = indices.length;
+    indices.push(...groups[material]);
+    geo.addGroup(start, groups[material].length, material);
+  }
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function symmetricLoop(starboardOuter, topFromStarboard = null) {
+  // starboardOuter runs from the keel (x = 0) upward to the starboard gunwale.
+  const port = starboardOuter.slice(1).reverse().map(p => [-p[0], p[1], p[2]]);
+  const outer = [...port, ...starboardOuter.map(p => [...p])];
+  // port gunwale -> keel -> starboard gunwale. starboardOuter includes the keel.
+  // The first element of starboardOuter is the keel, so it is kept once.
+  const top = topFromStarboard || [];
+  return { points: [...outer, ...top], outerEdges: outer.length - 1 };
+}
+
+function buildCargoHull(stations) {
+  const loops = [];
+  let outerEdges = 0;
+  for (const s of stations) {
+    const bowFactor = Math.max(0, Math.min(1, (s.z - 14) / 12));
+    const rake = s.rake || 0;
+    const point = (x, y) => {
+      const h = (y - s.yBottom) / (s.yTop - s.yBottom);
+      return [x, y, s.z + rake * h];
+    };
+    const midWater = 0.95;
+    const right = [];
+    // Broad, rounded bilge keel-to-waterline profile.
+    const lower = [
+      [0, 0], [0.35, 0.01], [0.62, 0.06], [0.80, 0.18],
+      [0.91, 0.36], [0.97, 0.58], [1.0, 0.80], [1.0, 1.0]
+    ];
+    for (const [w, h] of lower) {
+      // Sharpen the underwater bow into a V section.
+      const widthFactor = w + (Math.pow(h, 0.72) * (w === 0 ? 0 : 1) - w) * bowFactor * 0.65;
+      const x = s.halfBeam * (h === 1 ? 1 : Math.max(0, widthFactor));
+      right.push(point(x, s.yBottom + (midWater - s.yBottom) * h));
+    }
+    for (let k = 1; k <= 4; k++) {
+      const h = k / 4;
+      const x = s.halfBeam + (s.flare - s.halfBeam) * h;
+      right.push(point(x, midWater + (s.yTop - midWater) * h));
+    }
+    const loop = symmetricLoop(right);
+    loops.push(loop.points);
+    outerEdges = loop.outerEdges;
+  }
+  return assembleClosedHull(
+    loops,
+    outerEdges,
+    (p, u, i, sideU, cap) => {
+      const v = (p[1] - CARGO_HULL_TEXTURE_RANGE.minY) /
+        (CARGO_HULL_TEXTURE_RANGE.maxY - CARGO_HULL_TEXTURE_RANGE.minY);
+      return [cap ? 0.5 + p[0] / 46 : u, v];
+    },
+    (p, u) => [0.5 + p[0] / 12.6, u * 4]
+  );
+}
+
+function buildSkiffHull(stations) {
+  const loops = [];
+  let outerEdges = 0;
+  for (const s of stations) {
+    const f = s.flare;
+    const right2 = [
+      [0, s.yBottom],
+      [s.halfBeam * 0.45, s.yBottom + (s.yTop - s.yBottom) * 0.20],
+      [s.halfBeam * 0.82, s.yBottom + (s.yTop - s.yBottom) * 0.40],
+      [s.halfBeam, s.yBottom + (s.yTop - s.yBottom) * 0.57],
+      [(s.halfBeam + f) * 0.5, s.yBottom + (s.yTop - s.yBottom) * 0.80],
+      [f, s.yTop]
+    ];
+    const wall = Math.min(0.15, f * 0.30);
+    // Inner surface closes the hull from the starboard gunwale back to port.
+    const top = [
+      [f - wall * 0.45, s.yTop, s.z],
+      [f - wall, s.floor, s.z],
+      [0, s.floor, s.z],
+      [-(f - wall), s.floor, s.z],
+      [-(f - wall * 0.45), s.yTop, s.z]
+    ];
+    const loop = symmetricLoop(right2.map(p => [p[0], p[1], s.z]), top);
+    loops.push(loop.points);
+    outerEdges = loop.outerEdges;
+  }
+  return assembleClosedHull(
+    loops,
+    outerEdges,
+    (p, u, i) => {
+      const s = stations[i];
+      return [u, THREE.MathUtils.clamp((p[1] - s.yBottom) / (s.yTop - s.yBottom), 0, 1)];
+    },
+    (p, u) => [0.5 + p[0] / 3, u * 3]
+  );
+}
+
+// Continuous bulwark/rub-rail following the exact perimeter of a closed hull.
+function createPerimeterStrip(stations, { height = 0.75, width = 0.30, sink = 0.12, outerInset = 0 } = {}) {
+  const path = [
+    ...stations.map(s => ({ x: s.flare, y: s.yTop, z: s.z + (s.rake || 0) })),
+    ...stations.slice().reverse().map(s => ({ x: -s.flare, y: s.yTop, z: s.z + (s.rake || 0) }))
+  ];
+  const positions = [];
+  const indices = [];
+  const n = path.length;
+
+  for (let i = 0; i < n; i++) {
+    const prev = path[(i - 1 + n) % n];
+    const cur = path[i];
+    const next = path[(i + 1) % n];
+    const normal = (a, b) => {
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len = Math.hypot(dx, dz) || 1;
+      return [-dz / len, dx / len];
+    };
+    const n0 = normal(prev, cur);
+    const n1 = normal(cur, next);
+    let nx = n0[0] + n1[0], nz = n0[1] + n1[1];
+    const len = Math.hypot(nx, nz);
+    if (len < 0.001) {
+      nx = cur.x >= 0 ? -1 : 1;
+      nz = 0;
+    } else {
+      nx /= len; nz /= len;
+    }
+    const w = Math.min(width, Math.max(0.03, Math.abs(cur.x) * 0.45));
+    const outside = outerInset;
+    for (const [offset, dy] of [[-outside, -sink], [w, -sink], [w, height], [-outside, height]]) {
+      positions.push(cur.x + nx * offset, cur.y + dy, cur.z + nz * offset);
+    }
+  }
+
+  // The path travels forward along starboard and backward along port.
+  // Use inward normals only for the outline; orient each face away from the strip center.
+  for (let i = 0; i < n; i++) {
+    const ni = (i + 1) % n;
+    for (let j = 0; j < 4; j++) {
+      const jn = (j + 1) % 4;
+      const a = i * 4 + j, b = ni * 4 + j, c = ni * 4 + jn, d = i * 4 + jn;
+      // Cross-section order is inward-bottom, inward-top... determine orientation below.
+      indices.push(a, b, c, a, c, d);
+    }
+  }
+
+  // Choose consistent outward winding using the signed volume.
+  let volume = 0;
+  for (let k = 0; k < indices.length; k += 3) {
+    const a = indices[k] * 3, b = indices[k + 1] * 3, c = indices[k + 2] * 3;
+    volume += positions[a] * (positions[b + 1] * positions[c + 2] - positions[b + 2] * positions[c + 1])
+      + positions[a + 1] * (positions[b + 2] * positions[c] - positions[b] * positions[c + 2])
+      + positions[a + 2] * (positions[b] * positions[c + 1] - positions[b + 1] * positions[c]);
+  }
+  if (volume < 0) {
+    for (let k = 0; k < indices.length; k += 3) {
+      [indices[k + 1], indices[k + 2]] = [indices[k + 2], indices[k + 1]];
+    }
+  }
+  // Separate each face of the strip for crisp, flat-shaded coaming edges.
+  const flatPositions = [];
+  for (const index of indices) {
+    flatPositions.push(positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(flatPositions, 3));
   geo.computeVertexNormals();
   return geo;
 }
@@ -155,8 +321,7 @@ function createCrewFigure(vestColor = 0x1e2730, skinColor = 0x8d6245, hasRifle =
 
 export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
   const root = new THREE.Group();
-  const hullDark = getHullSteelMaterial('#1a2534', false);
-  const hullRed = getHullSteelMaterial('#7a241e', false);
+  const unifiedHull = getUnifiedHullMaterial();
   const deckMat = getDeckMaterial();
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xcbd4dd, roughness: 0.64, metalness: 0.08 });
   const slateTrim = new THREE.MeshStandardMaterial({ color: 0x374352, roughness: 0.55, metalness: 0.35 });
@@ -165,51 +330,37 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
   const accentOrange = new THREE.MeshStandardMaterial({ color: 0xd4521e, roughness: 0.50, metalness: 0.20 });
   const glassMat = getBridgeGlassMaterial(isNight);
 
-  // 1. Watertight Lofted Red Antifouling Lower Hull (below waterline)
-  const lowerStations = [
-    { z: -18.5, halfBeam: 4.8, flare: 5.5, keelHalf: 3.0, yBottom: -2.2, yTop: 1.05 },
-    { z: -14.0, halfBeam: 5.7, flare: 6.0, keelHalf: 4.5, yBottom: -2.3, yTop: 1.05 },
-    { z: -5.0,  halfBeam: 6.0, flare: 6.1, keelHalf: 5.1, yBottom: -2.3, yTop: 1.05 },
-    { z: 6.5,   halfBeam: 6.0, flare: 6.1, keelHalf: 5.1, yBottom: -2.3, yTop: 1.05 },
-    { z: 14.5,  halfBeam: 5.2, flare: 5.6, keelHalf: 3.6, yBottom: -2.2, yTop: 1.05 },
-    { z: 19.8,  halfBeam: 3.3, flare: 3.9, keelHalf: 1.6, yBottom: -2.0, yTop: 1.05 },
-    { z: 23.8,  halfBeam: 1.0, flare: 1.4, keelHalf: 0.45, yBottom: -1.6, yTop: 1.05 },
-    { z: 25.5,  halfBeam: 0.14, flare: 0.20, keelHalf: 0.08, yBottom: -0.9, yTop: 1.05 }
-  ];
-  const lowerHull = new THREE.Mesh(buildLoftedHull(lowerStations, false), hullRed);
-  lowerHull.castShadow = true;
-  lowerHull.receiveShadow = true;
-  root.add(lowerHull);
+  // One continuous, closed hull from keel to gunwale, including both end caps.
+  // Antifouling paint, boot-top stripe and upper-hull paint are UV-mapped onto it.
+  const cargoStations = subdivideStations([
+    { z: -18.8, halfBeam: 5.45, flare: 5.95, yBottom: -1.65, yTop: 4.30, rake: 0.0 },
+    { z: -16.5, halfBeam: 5.85, flare: 6.12, yBottom: -2.05, yTop: 4.24, rake: 0.0 },
+    { z: -14.0, halfBeam: 6.00, flare: 6.20, yBottom: -2.25, yTop: 4.20, rake: 0.0 },
+    { z: -5.0,  halfBeam: 6.10, flare: 6.25, yBottom: -2.30, yTop: 4.18, rake: 0.0 },
+    { z: 6.5,   halfBeam: 6.10, flare: 6.25, yBottom: -2.30, yTop: 4.18, rake: 0.0 },
+    { z: 14.5,  halfBeam: 5.35, flare: 6.00, yBottom: -2.25, yTop: 4.45, rake: 0.0 },
+    { z: 18.0,  halfBeam: 4.15, flare: 5.25, yBottom: -2.10, yTop: 4.85, rake: 0.10 },
+    { z: 21.0,  halfBeam: 2.65, flare: 3.95, yBottom: -1.85, yTop: 5.25, rake: 0.35 },
+    { z: 23.5,  halfBeam: 1.25, flare: 2.35, yBottom: -1.45, yTop: 5.65, rake: 0.75 },
+    { z: 25.0,  halfBeam: 0.12, flare: 0.24, yBottom: -0.65, yTop: 6.05, rake: 1.80 }
+  ], 2);
+  const hull = new THREE.Mesh(buildCargoHull(cargoStations), [unifiedHull, deckMat]);
+  hull.name = 'cargo-hull-continuous';
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  root.add(hull);
 
-  // 2. Watertight Lofted Dark-Navy Steel Upper Hull with Graceful Flared Bow
-  const upperStations = [
-    { z: -18.8, halfBeam: 5.55, flare: 5.95, keelHalf: 5.5, yBottom: 0.98, yTop: 4.30 },
-    { z: -14.0, halfBeam: 6.05, flare: 6.20, keelHalf: 6.0, yBottom: 0.98, yTop: 4.20 },
-    { z: -5.0,  halfBeam: 6.15, flare: 6.25, keelHalf: 6.1, yBottom: 0.98, yTop: 4.15 },
-    { z: 6.5,   halfBeam: 6.15, flare: 6.25, keelHalf: 6.1, yBottom: 0.98, yTop: 4.15 },
-    { z: 14.5,  halfBeam: 5.65, flare: 6.00, keelHalf: 5.6, yBottom: 0.98, yTop: 4.45 },
-    { z: 19.8,  halfBeam: 3.95, flare: 4.85, keelHalf: 3.9, yBottom: 0.98, yTop: 5.15 },
-    { z: 24.0,  halfBeam: 1.55, flare: 2.40, keelHalf: 1.4, yBottom: 0.98, yTop: 5.75 },
-    { z: 26.8,  halfBeam: 0.14, flare: 0.24, keelHalf: 0.12, yBottom: 0.98, yTop: 6.10 }
-  ];
-  const upperHull = new THREE.Mesh(buildLoftedHull(upperStations, true), hullDark);
-  upperHull.castShadow = true;
-  upperHull.receiveShadow = true;
-  root.add(upperHull);
-
-  // Recessed main cargo deck inlay + flush white gunwale coaming along midbody
-  const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.18, 31.6), deckMat);
-  mainDeck.position.set(0, 4.24, -2.2);
-  mainDeck.receiveShadow = true;
-  root.add(mainDeck);
+  // Flush coaming follows the hull perimeter, including the transom and bow.
+  const coaming = new THREE.Mesh(
+    createPerimeterStrip(cargoStations, { height: 0.78, width: 0.30, sink: 0.20, outerInset: 0.04 }),
+    whiteMat
+  );
+  coaming.name = 'cargo-continuous-coaming';
+  coaming.castShadow = true;
+  coaming.receiveShadow = true;
+  root.add(coaming);
 
   for (const side of [-1, 1]) {
-    const coaming = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.78, 32.0), whiteMat);
-    coaming.position.set(side * 6.04, 4.58, -2.2);
-    coaming.castShadow = true;
-    root.add(coaming);
-
-    // Flush bow anchors tucked against flared bow cheeks
     const anchor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.3, 0.8), darkMetal);
     anchor.position.set(side * 4.35, 3.6, 20.0);
     anchor.rotation.y = side * 0.48;
@@ -597,27 +748,35 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
   const motorMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.35, metalness: 0.82 });
   const jerryMat = new THREE.MeshStandardMaterial({ color: 0xc23028, roughness: 0.48, metalness: 0.25 });
 
-  // Watertight Outward-Wound Curved V-Hull Somali Panga (raised dry deck, zero ocean clipping!)
-  const skiffStations = [
-    { z: -3.5, halfBeam: 1.15, flare: 1.28, keelHalf: 0.58, yBottom: -0.22, yTop: 1.02 },
-    { z: -1.6, halfBeam: 1.26, flare: 1.40, keelHalf: 0.64, yBottom: -0.26, yTop: 1.06 },
-    { z: 0.6,  halfBeam: 1.22, flare: 1.38, keelHalf: 0.56, yBottom: -0.24, yTop: 1.16 },
-    { z: 2.4,  halfBeam: 0.90, flare: 1.14, keelHalf: 0.34, yBottom: -0.14, yTop: 1.34 },
-    { z: 3.9,  halfBeam: 0.40, flare: 0.60, keelHalf: 0.14, yBottom: 0.10,  yTop: 1.58 },
-    { z: 4.9,  halfBeam: 0.06, flare: 0.11, keelHalf: 0.03, yBottom: 0.42,  yTop: 1.78 }
-  ];
-  const hullMesh = new THREE.Mesh(buildLoftedHull(skiffStations, true), hullMat);
+  // Single closed V-hull: outer sides, transom, bow and raised cockpit floor
+  // are parts of the same mesh, with no opening beneath the interior.
+  const skiffStations = subdivideStations([
+    { z: -3.5, halfBeam: 1.15, flare: 1.28, yBottom: -0.22, yTop: 1.32, floor: 1.32 },
+    { z: -3.32, halfBeam: 1.16, flare: 1.29, yBottom: -0.225, yTop: 1.32, floor: 1.04 },
+    { z: -1.6, halfBeam: 1.26, flare: 1.40, yBottom: -0.26, yTop: 1.36, floor: 1.04 },
+    { z:  0.6, halfBeam: 1.22, flare: 1.38, yBottom: -0.24, yTop: 1.40, floor: 1.06 },
+    { z:  2.4, halfBeam: 0.90, flare: 1.14, yBottom: -0.14, yTop: 1.50, floor: 1.14 },
+    { z:  3.0, halfBeam: 0.70, flare: 0.92, yBottom: -0.04, yTop: 1.58, floor: 1.22 },
+    { z:  3.2, halfBeam: 0.63, flare: 0.85, yBottom: -0.01, yTop: 1.60, floor: 1.60 },
+    { z:  3.9, halfBeam: 0.40, flare: 0.60, yBottom:  0.10, yTop: 1.68, floor: 1.68 },
+    { z:  4.9, halfBeam: 0.06, flare: 0.11, yBottom:  0.42, yTop: 1.78, floor: 1.78 }
+  ], 2);
+  const hullMesh = new THREE.Mesh(buildSkiffHull(skiffStations), [hullMat, deckWoodMat]);
+  hullMesh.name = 'skiff-hull-continuous';
   hullMesh.castShadow = true;
   hullMesh.receiveShadow = true;
   root.add(hullMesh);
 
-  // Raised wooden interior deck & transverse seating thwarts comfortably above waterline
-  const deckInlay = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.12, 5.2), deckWoodMat);
-  deckInlay.position.set(0, 1.08, -0.35);
-  root.add(deckInlay);
+  // Continuous dark rub-rail wrapped around both gunwales, bow and transom.
+  const rubRail = new THREE.Mesh(
+    createPerimeterStrip(skiffStations, { height: 0.045, width: 0.075, sink: 0.14, outerInset: 0.055 }),
+    gunwaleMat
+  );
+  rubRail.name = 'skiff-continuous-rub-rail';
+  root.add(rubRail);
 
-  for (const bz of [-2.0, 0.0, 1.75]) {
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.42), deckWoodMat);
+  for (const [bz, bw] of [[-2.0, 2.22], [0.0, 2.35], [1.75, 2.05]]) {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.14, 0.42), deckWoodMat);
     bench.position.set(0, 1.22, bz);
     root.add(bench);
   }
@@ -635,10 +794,12 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
   for (let i = 0; i < motorCount; i++) {
     const mx = motorCount === 2 ? (i === 0 ? -0.48 : 0.48) : 0;
     const cowling = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.72), motorMat);
-    cowling.position.set(mx, 1.22, -3.72);
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.95, 0.30), motorMat);
-    shaft.position.set(mx, 0.54, -3.82);
-    root.add(cowling, shaft);
+    cowling.position.set(mx, 1.36, -3.78);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.30), motorMat);
+    shaft.position.set(mx, 0.62, -3.82);
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.40), motorMat);
+    bracket.position.set(mx, 1.10, -3.56);
+    root.add(cowling, shaft, bracket);
   }
 
   // 3 Sculpted Articulated Crew Figures

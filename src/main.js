@@ -444,7 +444,78 @@ $('btn-ab-tertiary').addEventListener('click', () => {
 
 // Expose lightweight debug hook for automated verification
 window.__RSG = {
-  getState: () => ({ mode: engine.mode, career: currentCareer })
+  getState: () => ({ mode: engine.mode, career: currentCareer }),
+  // Used by browser verification to inspect hull geometry and close-up views.
+  inspectHulls: () => {
+    const report = [];
+    engine.scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.name.endsWith('-hull-continuous')) return;
+      const pos = obj.geometry.attributes.position;
+      const idx = obj.geometry.index.array;
+      const ids = new Map();
+      const vertexId = (i) => {
+        const key = [pos.getX(i), pos.getY(i), pos.getZ(i)].map(n => n.toFixed(4)).join(',');
+        if (!ids.has(key)) ids.set(key, ids.size);
+        return ids.get(key);
+      };
+      const edges = new Map();
+      let volume = 0;
+      for (let k = 0; k < idx.length; k += 3) {
+        const tri = [idx[k], idx[k + 1], idx[k + 2]];
+        const a = tri.map(i => [pos.getX(i), pos.getY(i), pos.getZ(i)]);
+        volume += (
+          a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) +
+          a[0][1] * (a[1][2] * a[2][0] - a[1][0] * a[2][2]) +
+          a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
+        ) / 6;
+        for (let j = 0; j < 3; j++) {
+          const p = vertexId(tri[j]), q = vertexId(tri[(j + 1) % 3]);
+          const key = p < q ? p + ':' + q : q + ':' + p;
+          const entry = edges.get(key) || { count: 0, direction: 0 };
+          entry.count++;
+          entry.direction += p < q ? 1 : -1;
+          edges.set(key, entry);
+        }
+      }
+      let openEdges = 0, inconsistentEdges = 0;
+      for (const e of edges.values()) {
+        if (e.count !== 2) openEdges++;
+        else if (e.direction !== 0) inconsistentEdges++;
+      }
+      report.push({ name: obj.name, edges: edges.size, openEdges, inconsistentEdges, volume: Number(volume.toFixed(2)) });
+    });
+    return report;
+  },
+  closeup: (view = 'stern') => {
+    engine.paused = true;
+    const m = engine.mission;
+    if (!m) return false;
+    const vessel = view === 'skiff' ? m.player.model.root
+      : (m.role === 'captain' ? m.ship.model.root : m.target.model.root);
+    vessel.updateMatrixWorld(true);
+    const offset = view === 'skiff' ? [7.5, 5.0, -10.5]
+      : view === 'side' ? [30, 5, 5]
+      : view === 'bow' ? [22, 9, 46]
+      : [16, 5.5, -34];
+    const target = view === 'skiff' ? [0, 0.8, 0]
+      : view === 'side' ? [0, 2, 2]
+      : view === 'bow' ? [0, 3, 16]
+      : [0, 1.6, -16];
+    const p = vessel.position.clone();
+    const cam = engine.camera.position.clone();
+    cam.set(offset[0], offset[1], offset[2]);
+    vessel.localToWorld(cam);
+    p.set(target[0], target[1], target[2]);
+    vessel.localToWorld(p);
+    engine.camera.position.copy(cam);
+    engine.camera.fov = 48;
+    engine.camera.updateProjectionMatrix();
+    engine.camera.lookAt(p);
+    const hud = document.getElementById('screen-hud');
+    hud.style.visibility = 'hidden';
+    engine.composer.render();
+    return true;
+  }
 };
 
 refreshTitleContinue();

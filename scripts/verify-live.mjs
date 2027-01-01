@@ -83,8 +83,16 @@ try {
   await cdp('Runtime.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 
+  await cdp('Network.enable');
+  await cdp('Network.setCacheDisabled', { cacheDisabled: true });
   await cdp('Page.navigate', { url: URL });
-  await sleep(3000);
+  for (let i = 0; i < 120; i++) {
+    await sleep(500);
+    try {
+      if (await evalJs("Boolean(window.__RSG && document.getElementById('btn-new-captain'))")) break;
+    } catch {}
+  }
+  await sleep(1500);
 
   const titleCheck = await evalJs(`({
     title: document.title,
@@ -118,6 +126,15 @@ try {
   console.log('3. Captain Voyage HUD:', JSON.stringify(capHud));
   await snap('03-captain-voyage.png');
 
+  const capReport = await evalJs('window.__RSG.inspectHulls()');
+  console.log('Captain hull topology:', JSON.stringify(capReport));
+  for (const [view, file] of [['stern','05-cargo-stern-closeup.png'], ['side','06-cargo-side-closeup.png'], ['bow','07-cargo-bow-closeup.png']]) {
+    await evalJs('window.__RSG.closeup(' + JSON.stringify(view) + ')');
+    await sleep(500);
+    await snap(file);
+  }
+  await evalJs("document.getElementById('screen-hud').style.visibility = ''");
+
   // Return to Title and test Pirate Career
   await evalJs(`document.getElementById('btn-hud-pause').click(); document.getElementById('btn-retreat').click(); document.getElementById('btn-back-title').click();`);
   await sleep(800);
@@ -137,8 +154,18 @@ try {
   console.log('4. Pirate Raid HUD:', JSON.stringify(pirHud));
   await snap('04-pirate-raid.png');
 
+  const pirReport = await evalJs('window.__RSG.inspectHulls()');
+  console.log('Pirate hull topology:', JSON.stringify(pirReport));
+  await evalJs("window.__RSG.closeup('skiff')");
+  await sleep(500);
+  await snap('08-skiff-stern-closeup.png');
+
+  const bad = [...capReport, ...pirReport].filter(r => r.openEdges || r.inconsistentEdges || r.volume <= 0);
+  if (!capReport.length || !pirReport.length || bad.length) throw new Error('Hull topology check failed: ' + JSON.stringify(bad));
+
   console.log('Console errors:', consoleErrors.length, consoleErrors);
   console.log('Page errors:', pageErrors.length, pageErrors);
+  if (consoleErrors.length || pageErrors.length) process.exitCode = 1;
 } finally {
   ws.close();
   chrome.kill();

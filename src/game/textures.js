@@ -100,6 +100,90 @@ export function getContainerMaterial(paletteKey = 'red') {
   return mat;
 }
 
+export const CARGO_HULL_TEXTURE_RANGE = { minY: -2.6, maxY: 6.5 };
+
+// A single height-mapped PBR texture paints every part of the continuous cargo hull.
+export function getUnifiedHullMaterial() {
+  if (cache.has('unified_cargo_hull')) return cache.get('unified_cargo_hull');
+
+  const w = 1024, h = 1024;
+  const c = makeCanvas(w, h);
+  const ctx = c.getContext('2d');
+  const bump = makeCanvas(w, h);
+  const bctx = bump.getContext('2d');
+  const rough = makeCanvas(w, h);
+  const rctx = rough.getContext('2d');
+  const { minY, maxY } = CARGO_HULL_TEXTURE_RANGE;
+  const row = (y) => (1 - (y - minY) / (maxY - minY)) * h;
+
+  const bootBottom = row(0.88);
+  const bootTop = row(1.13);
+
+  // Fill every pixel first; adjacent color bands share exact boundaries.
+  ctx.fillStyle = '#1c2939';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#7d2921';
+  ctx.fillRect(0, Math.floor(bootBottom), w, h - Math.floor(bootBottom));
+  ctx.fillStyle = '#e4e5df';
+  ctx.fillRect(0, Math.round(bootTop), w, Math.round(bootBottom) - Math.round(bootTop));
+
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, w, h);
+  rctx.fillStyle = '#a0a0a0';
+  rctx.fillRect(0, 0, w, h);
+  rctx.fillStyle = '#c4c4c4';
+  rctx.fillRect(0, Math.floor(bootBottom), w, h - Math.floor(bootBottom));
+
+  let seed = 1847;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  ctx.strokeStyle = 'rgba(0,0,0,0.19)';
+  bctx.strokeStyle = '#555555';
+  ctx.lineWidth = 1.5;
+  bctx.lineWidth = 2;
+  for (const y of [-1.6, -0.5, 0.35, 1.85, 2.95, 4.05, 5.15]) {
+    const py = row(y);
+    for (const g of [ctx, bctx]) {
+      g.beginPath(); g.moveTo(0, py); g.lineTo(w, py); g.stroke();
+    }
+  }
+  for (let x = 64; x < w; x += 128) {
+    ctx.beginPath(); ctx.moveTo(x, row(5.8)); ctx.lineTo(x, row(1.14)); ctx.stroke();
+    bctx.beginPath(); bctx.moveTo(x, row(5.8)); bctx.lineTo(x, row(1.14)); bctx.stroke();
+  }
+
+  for (let i = 0; i < 180; i++) {
+    const x = rand() * w;
+    const y = row(4.25) + rand() * (bootTop - row(4.25));
+    const len = Math.min(bootTop - y, 12 + rand() * 110);
+    if (len <= 0) continue;
+    const grad = ctx.createLinearGradient(0, y, 0, y + len);
+    grad.addColorStop(0, 'rgba(125, 62, 29, 0.22)');
+    grad.addColorStop(1, 'rgba(125, 62, 29, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, 1.5 + rand() * 5, len);
+  }
+
+  const map = toTexture(c, 1, 1, true);
+  const bumpMap = toTexture(bump, 1, 1, false);
+  const roughnessMap = toTexture(rough, 1, 1, false);
+  for (const tex of [map, bumpMap, roughnessMap]) tex.wrapT = THREE.ClampToEdgeWrapping;
+
+  const mat = new THREE.MeshStandardMaterial({
+    map,
+    bumpMap,
+    bumpScale: 0.08,
+    roughnessMap,
+    roughness: 0.85,
+    metalness: 0.38
+  });
+  cache.set('unified_cargo_hull', mat);
+  return mat;
+}
+
 export function getHullSteelMaterial(hexColor = '#1e2733', addDraftMarks = false) {
   const key = 'hull_' + hexColor + '_' + addDraftMarks;
   if (cache.has(key)) return cache.get(key);
