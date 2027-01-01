@@ -74,8 +74,34 @@ async function evalJs(expression) {
 }
 
 async function snap(filename) {
-  const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+  // Finish pending WebGL work and let the browser present a complete frame.
+  await evalJs(`(async () => {
+    const canvas = document.getElementById('game-canvas');
+    const gl = canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl'));
+    if (window.__RSG?.renderFrame) window.__RSG.renderFrame();
+    if (gl) gl.finish();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (gl) gl.finish();
+  })()`);
+  const shot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   fs.writeFileSync('/workspace/red-sea-gauntlet/screenshots/' + filename, Buffer.from(shot.data, 'base64'));
+  if (/^(03|04|05|06|07|08)-/.test(filename)) {
+    const blackFraction = await evalJs('(async () => {' +
+      'const img = new Image(); img.src = ' + JSON.stringify('data:image/png;base64,' + shot.data) + ';' +
+      'await img.decode();' +
+      'const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;' +
+      'const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0);' +
+      'const d = ctx.getImageData(0, 0, c.width, c.height).data;' +
+      'let black = 0, total = 0;' +
+      'for (let y = 0; y < c.height; y += 8) for (let x = 0; x < c.width; x += 8) {' +
+      'const i = (y * c.width + x) * 4; total++;' +
+      'if (d[i] < 5 && d[i+1] < 5 && d[i+2] < 5) black++; }' +
+      'return black / total; })()');
+    console.log(filename, 'black pixel fraction:', blackFraction.toFixed(4));
+    if (blackFraction > 0.20) {
+      throw new Error(filename + ' contains a large black rendering artifact (' + (blackFraction * 100).toFixed(1) + '%)');
+    }
+  }
 }
 
 try {

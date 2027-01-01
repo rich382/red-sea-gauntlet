@@ -444,6 +444,12 @@ $('btn-ab-tertiary').addEventListener('click', () => {
 
 // Expose lightweight debug hook for automated verification
 window.__RSG = {
+  renderFrame: () => {
+    engine.composer.render();
+    const gl = engine.renderer.getContext();
+    gl.finish();
+    return !gl.isContextLost();
+  },
   getState: () => ({ mode: engine.mode, career: currentCareer }),
   // Used by browser verification to inspect hull geometry and close-up views.
   inspectHulls: () => {

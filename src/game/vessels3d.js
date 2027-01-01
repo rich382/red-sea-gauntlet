@@ -74,35 +74,69 @@ function assembleClosedHull(loops, outerEdges, hullUV, deckUV) {
     }
   }
 
-  // Closed stern and bow caps. Ear clipping also handles recessed skiff cockpits.
+  // Closed stern and bow caps. Both vessels have convex end sections.
+  // A center fan connects every boundary edge to an interior point without
+  // creating zero-area triangles between collinear points along the perimeter.
   for (const end of [0, count - 1]) {
     const loop = loops[end];
-    const base = positions.length / 3;
+    const center = [0, 0, 0];
     for (const p of loop) {
-      addVertex(p, hullUV(p, end === 0 ? 0.08 : 0.92, end, 0.5, true));
+      center[0] += p[0] / n;
+      center[1] += p[1] / n;
+      center[2] += p[2] / n;
     }
-    const contour = loop.map(p => new THREE.Vector2(p[0], p[1]));
-    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
-    for (const face of faces) {
-      let [a, b, c] = face;
-      const A = loop[a], B = loop[b], C = loop[c];
-      const nz = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
-      const wantPositive = end !== 0;
-      if ((nz > 0) !== wantPositive) [b, c] = [c, b];
-      groups[0].push(base + a, base + b, base + c);
+    const capUV = p => hullUV(p, end === 0 ? 0.08 : 0.92, end, 0.5, true);
+    const centerIndex = addVertex(center, capUV(center));
+    const base = positions.length / 3;
+    for (const p of loop) addVertex(p, capUV(p));
+    for (let j = 0; j < n; j++) {
+      const jn = (j + 1) % n;
+      if (end === 0) groups[0].push(centerIndex, base + jn, base + j);
+      else groups[0].push(centerIndex, base + j, base + jn);
     }
   }
 
+  // Keep only vertices that are actually used. Unused vertices would otherwise
+  // receive zero-length normals from computeVertexNormals().
+  const remap = new Map();
+  const compactPositions = [];
+  const compactUVs = [];
   const geo = new THREE.BufferGeometry();
   for (let material = 0; material < 2; material++) {
     const start = indices.length;
-    indices.push(...groups[material]);
-    geo.addGroup(start, groups[material].length, material);
+    const group = groups[material];
+    for (let k = 0; k < group.length; k += 3) {
+      const pts = group.slice(k, k + 3).map(i => new THREE.Vector3(
+        positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]
+      ));
+      const area = pts[1].sub(pts[0]).cross(pts[2].sub(pts[0])).length();
+      if (!Number.isFinite(area) || area < 1e-8) {
+        throw new Error('Degenerate triangle in continuous hull');
+      }
+    }
+    for (const original of group) {
+      if (!remap.has(original)) {
+        remap.set(original, remap.size);
+        compactPositions.push(positions[original * 3], positions[original * 3 + 1], positions[original * 3 + 2]);
+        compactUVs.push(uvs[original * 2], uvs[original * 2 + 1]);
+      }
+      indices.push(remap.get(original));
+    }
+    geo.addGroup(start, group.length, material);
   }
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(compactPositions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(compactUVs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+
+  const normals = geo.attributes.normal;
+  for (let i = 0; i < normals.count; i++) {
+    const x = normals.getX(i), y = normals.getY(i), z = normals.getZ(i);
+    const length = Math.hypot(x, y, z);
+    if (!Number.isFinite(length) || length < 1e-6) {
+      throw new Error('Invalid normal in continuous hull at vertex ' + i);
+    }
+  }
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
@@ -502,6 +536,16 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
   // Enclosed Orange Lifeboats nestled cleanly in davits
   const boatGeo = new THREE.CapsuleGeometry(0.72, 2.4, 6, 10);
   boatGeo.rotateX(Math.PI / 2);
+  // Capsule poles contain triangles whose vertices coincide. Remove those
+  // zero-area triangles while retaining the capsule's original vertex normals.
+  const boatPositions = boatGeo.attributes.position;
+  const boatIndices = [];
+  for (let i = 0; i < boatGeo.index.count; i += 3) {
+    const ids = [0, 1, 2].map(k => boatGeo.index.getX(i + k));
+    const [a, b, c] = ids.map(id => new THREE.Vector3().fromBufferAttribute(boatPositions, id));
+    if (b.sub(a).cross(c.sub(a)).lengthSq() > 1e-16) boatIndices.push(...ids);
+  }
+  boatGeo.setIndex(boatIndices);
   for (const side of [-1, 1]) {
     const lb = new THREE.Mesh(boatGeo, accentOrange);
     lb.position.set(side * 5.65, 4.35, 0.15);
