@@ -84,6 +84,8 @@ private:
 	int32 TestStep = 0, TestFails = 0, TestShot = 0;
 	float TestClock = 0.f, TestFx = 0.f;
 	bool bTestTaken = false;
+	int32 TestInput = 0;
+	float TestMark = 0.f;
 
 	void StageShot(int32 Index);
 	void UpdateShotCamera();

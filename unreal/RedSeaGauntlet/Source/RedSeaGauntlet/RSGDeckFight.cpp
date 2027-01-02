@@ -11,6 +11,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "InputCoreTypes.h"
+#include "Components/DirectionalLightComponent.h"
+#include "RSGWaveTable.h"
 
 namespace
 {
@@ -18,7 +20,7 @@ namespace
 	const int32 GAim = PPerLook * 3, GReady = GAim + 1, GDown = GAim + 2, SBase = GAim + 3;
 	const TCHAR* GunNames[3] = { TEXT("carbine"), TEXT("shotgun"), TEXT("pistol") };
 	const FVector HipAt[3] = { FVector(24, 13, -19), FVector(22, 13, -17), FVector(36, 11, -14) };
-	const FVector AdsAt[3] = { FVector(20, 0, -16.6), FVector(20, 0, -10.8), FVector(30, 0, -8.6) };
+	const FVector AdsAt[3] = { FVector(27, 0, -16.6), FVector(20, 0, -10.8), FVector(30, 0, -8.6) };
 	const FVector MuzzleAt[3] = { FVector(62, 0, 7.8), FVector(67, 0, 8.2), FVector(16, 0, 6.2) };
 	const TCHAR* SoundNames[] = { TEXT("shot0"), TEXT("shot1"), TEXT("shot2"), TEXT("eshot"), TEXT("rel0"), TEXT("rel1"), TEXT("dry"), TEXT("swap"), TEXT("hit"),
 		TEXT("kill"), TEXT("hurt"), TEXT("impact"), TEXT("step"), TEXT("pick"), TEXT("warn"), TEXT("alarm"), TEXT("win"), TEXT("lose"), TEXT("sea") };
@@ -50,7 +52,18 @@ ARSGDeckFight::ARSGDeckFight()
 	{
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
+		C->SetLightingChannels(true, true, false);
 	}
+	// Lift shadows so boarders stay readable between the containers.
+	FPostProcessSettings& PP = Cam->PostProcessSettings;
+	Cam->PostProcessBlendWeight = 1.f;
+	PP.bOverride_AutoExposureBias = true; PP.AutoExposureBias = 0.55f;
+	PP.bOverride_AutoExposureSpeedUp = true; PP.AutoExposureSpeedUp = 4.f;
+	PP.bOverride_AutoExposureSpeedDown = true; PP.AutoExposureSpeedDown = 3.f;
+	PP.bOverride_LocalExposureHighlightContrastScale = true; PP.LocalExposureHighlightContrastScale = 0.75f;
+	PP.bOverride_LocalExposureShadowContrastScale = true; PP.LocalExposureShadowContrastScale = 0.6f;
+	PP.bOverride_ColorContrast = true; PP.ColorContrast = FVector4(1.f, 1.f, 1.f, 1.0f);
+	PP.bOverride_FilmToe = true; PP.FilmToe = 0.45f;
 	AutoPossessAI = EAutoPossessAI::Disabled;
 }
 
@@ -80,9 +93,34 @@ UStaticMeshComponent* ARSGDeckFight::MakeComp(UStaticMesh* Mesh, USceneComponent
 	return C;
 }
 
+// Shadowless fill light. The sun is 10 lux.
+UDirectionalLightComponent* ARSGDeckFight::MakeFill(float Lux, bool bCharactersOnly)
+{
+	UDirectionalLightComponent* L = NewObject<UDirectionalLightComponent>(this);
+	L->SetupAttachment(RootComponent);
+	L->SetMobility(EComponentMobility::Movable);
+	L->SetAtmosphereSunLight(false);
+	L->SetCastShadows(false);
+	L->SetIntensity(Lux);
+	L->SetLightColor(FLinearColor(0.92f, 0.96f, 1.f));
+	L->SetSpecularScale(0.1f);
+	L->SetIndirectLightingIntensity(0.f);
+	L->SetVolumetricScatteringIntensity(0.f);
+	L->SetForwardShadingPriority(0);
+	if (bCharactersOnly) L->SetLightingChannels(false, true, false);
+	L->RegisterComponent();
+	return L;
+}
+
 void ARSGDeckFight::Begin(const Deck::Config& Cfg)
 {
 	MakeComp(LoadMesh(TEXT("SM_Deck")), RootComponent);
+	{
+		const FVector Away = -FVector(RSGSunDir[0], RSGSunDir[1], 0.0).GetSafeNormal();
+		UDirectionalLightComponent* Fill = MakeFill(1.3f, false);
+		Fill->SetWorldRotation((-(Away + FVector(0, 0, 0.6))).Rotation());
+		CharFill = MakeFill(3.2f, true);
+	}
 	for (int32 I = 0; I < 3; ++I)
 	{
 		Guns.Add(LoadMesh(FString::Printf(TEXT("SM_W_%s"), GunNames[I])));
@@ -261,6 +299,8 @@ void ARSGDeckFight::SyncView(float Dt)
 	Wall = FMath::FInterpTo(Wall, FMath::Clamp((110.f - Ahead) / 70.f, 0.f, 1.f), Dt, 12.f);
 	L += FVector(-12, 0, -6) * Wall; R.Pitch += 30.f * Wall;
 	GunRoot->SetRelativeLocationAndRotation(L, R);
+	// key light from over the player's shoulder, characters and weapon only
+	if (CharFill) CharFill->SetWorldRotation(FRotator(-28.f, Sim.Yaw + 30.f, 0.f));
 }
 
 void ARSGDeckFight::HandleEvents()
@@ -341,6 +381,7 @@ void ARSGDeckFight::SyncActors(float Dt)
 	while (Bodies.Num() < (int32)Sim.Actors.size())
 	{
 		Bodies.Add(MakeComp(nullptr, RootComponent));
+		Bodies.Last()->SetLightingChannels(true, true, false);
 		Shown.Add(-1);
 	}
 	for (int32 I = 0; I < (int32)Sim.Actors.size(); ++I)

@@ -11,6 +11,7 @@ class UCameraComponent;
 class USceneComponent;
 class USoundBase;
 class UAudioComponent;
+class UDirectionalLightComponent;
 
 struct FRSGFeedLine { FString Text; FLinearColor Color; float Time; };
 
@@ -59,6 +60,7 @@ private:
 	void HandleEvents();
 	void SyncActors(float Dt);
 	void SyncView(float Dt);
+	UDirectionalLightComponent* MakeFill(float Lux, bool bCharactersOnly);
 	void SoundAt(const TCHAR* Name, const Deck::V3& At, float Volume = 1.f);
 
 	UPROPERTY() TObjectPtr<UCameraComponent> Cam;
@@ -72,6 +74,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Kits;
 	UPROPERTY() TMap<FName, TObjectPtr<USoundBase>> Sounds;
 	UPROPERTY() TObjectPtr<UAudioComponent> Ambience;
+	UPROPERTY() TObjectPtr<UDirectionalLightComponent> CharFill;
 
 	TArray<int32> Shown;
 	int32 ShownGun = -1;

@@ -16,6 +16,11 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/FileManager.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/PlayerInput.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "InputCoreTypes.h"
 
 namespace
 {
@@ -33,10 +38,33 @@ namespace
 		if (bDeck)
 		{
 			const FVector Flat = FVector(ToSun.X, ToSun.Y, 0.0).GetSafeNormal();
-			const float El = FMath::DegreesToRadians(44.f);
+			const float El = FMath::DegreesToRadians(56.f);
 			ToSun = Flat * FMath::Cos(El) + FVector(0, 0, FMath::Sin(El));
 		}
-		for (TActorIterator<ADirectionalLight> It(World); It; ++It) It->SetActorRotation((-ToSun).Rotation());
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		{
+			It->SetActorRotation((-ToSun).Rotation());
+			// the sun stays the primary light while the deck fill lights are active
+			if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent())) L->SetForwardShadingPriority(10);
+		}
+		for (TActorIterator<ASkyLight> It(World); It; ++It)
+			if (USkyLightComponent* Sky = It->GetLightComponent()) Sky->SetIntensity(bDeck ? 3.0f : 1.6f);
+	}
+
+	void TestKey(APlayerController* PC, const FKey& Key, bool bDown)
+	{
+		if (!PC->PlayerInput) return;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PC->PlayerInput->InputKey(FInputKeyParams(Key, bDown ? IE_Pressed : IE_Released, bDown ? 1.0 : 0.0));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void TestAxis(APlayerController* PC, const FKey& Key, double Delta, float Dt)
+	{
+		if (!PC->PlayerInput) return;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PC->PlayerInput->InputKey(FInputKeyParams(Key, Delta, Dt, 1));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FActorSpawnParameters AlwaysSpawn()
@@ -443,7 +471,7 @@ void ARSGGameMode::TickDeckTest(float Dt)
 			TestFx -= Dt;
 			if (TestFx <= 0.f && TestClock > Settle - 1.f)
 			{
-				TestFx = 0.1f;
+				TestFx = TestShot == 4 ? 0.45f : 0.2f;
 				const int32 F = Deck::NumCrew + 2;
 				if (TestShot == 0)
 				{
@@ -491,13 +519,42 @@ void ARSGGameMode::TickDeckTest(float Dt)
 			ReturnToArmory();
 			StartDrill();
 			DeckCheck(DeckPhase == 2 && bDrill, TEXT("drill started"));
-			Next(6);
+			TestInput = 0;
+			Next(8);
 			return;
 		}
 		Timeout(10.f, TEXT("mission completed"));
 		break;
+	case 8:
+	{
+		// drive the real keyboard and mouse path through the player input stack
+		if (!DeckFight) { DeckCheck(false, TEXT("drill running for input test")); Next(99); return; }
+		Deck::Sim& S = DeckFight->Sim;
+		auto Step = [&]() { ++TestInput; TestClock = 0.f; };
+		switch (TestInput)
+		{
+		case 0: if (TestClock > 0.5f) { TestMark = S.Pos.X; TestKey(PC, EKeys::W, true); Step(); } break;
+		case 1: if (TestClock > 0.2f) { TestKey(PC, EKeys::W, false); DeckCheck(S.Pos.X > TestMark + 15.f, TEXT("input: W moves forward")); Step(); } break;
+		case 2: TestMark = S.Yaw; TestAxis(PC, EKeys::MouseX, 200.0, Dt); Step(); break;
+		case 3: if (TestClock > 0.2f) { DeckCheck(Deck::AngDiff(TestMark, S.Yaw) > 2.f, TEXT("input: mouse X turns right")); TestMark = S.Pitch; TestAxis(PC, EKeys::MouseY, 100.0, Dt); Step(); } break;
+		case 4: if (TestClock > 0.2f) { DeckCheck(S.Pitch > TestMark + 1.f, TEXT("input: mouse up looks up")); TestKey(PC, EKeys::LeftMouseButton, true); TestKey(PC, EKeys::RightMouseButton, true); Step(); } break;
+		case 5: if (TestClock > 0.4f)
+			{
+				TestKey(PC, EKeys::LeftMouseButton, false); TestKey(PC, EKeys::RightMouseButton, false);
+				DeckCheck(S.Shots > 0, TEXT("input: left mouse fires"));
+				DeckCheck(S.Ads > 0.5f, TEXT("input: right mouse aims"));
+				Step();
+			} break;
+		case 6: if (TestClock > 0.2f) { TestKey(PC, EKeys::R, true); Step(); } break;
+		case 7: if (TestClock > 0.2f) { TestKey(PC, EKeys::R, false); DeckCheck(S.ReloadT > 0.f, TEXT("input: R reloads")); TestKey(PC, EKeys::Two, true); Step(); } break;
+		case 8: if (TestClock > 0.6f) { TestKey(PC, EKeys::Two, false); DeckCheck(S.Cur == 1, TEXT("input: 2 selects shotgun")); TestKey(PC, EKeys::One, true); Step(); } break;
+		case 9: if (TestClock > 0.6f) { TestKey(PC, EKeys::One, false); DeckCheck(S.Cur == 0, TEXT("input: 1 selects carbine")); Next(6); } break;
+		default: Next(6); break;
+		}
+		break;
+	}
 	case 6:
-		if (TestClock > 2.f && DeckFight && DeckPhase == 2 && !bTestTaken)
+		if (TestClock > 1.f && DeckFight && DeckPhase == 2 && !bTestTaken)
 		{
 			bTestTaken = true;
 			TogglePause();

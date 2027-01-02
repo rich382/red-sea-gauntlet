@@ -37,7 +37,7 @@ if (-not $SkipShots) {
     $A = @("`"$Project`"", "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ForceRes", $Mode, "-nosplash", "-abslog=`"$Log`"")
     $P = Start-Process "$UE\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $A -PassThru
     if (-not $P.WaitForExit(1200000)) { Stop-Process -Id $P.Id -Force; Write-Host "SHOTS TIMED OUT" }
-    Select-String -Path $Log -Pattern "RSG-GFX|RSGShot|RSGDeck|Failed to compile Material|\[SM[56]\].*(err|Custom)|Fatal error|Assertion failed" | Select-Object -First 40 | ForEach-Object { $_.Line }
+    Select-String -Path $Log -Pattern "RSG-GFX|RSGShot|RSGDeck|Failed to compile Material|\[SM[56]\].*(err|Custom)|Fatal error|Assertion failed" | Select-Object -First 80 | ForEach-Object { $_.Line }
     Get-ChildItem $Shots -Filter "*.png" | Format-Table Name, Length
 }
 Write-Host "DEPLOY DONE"

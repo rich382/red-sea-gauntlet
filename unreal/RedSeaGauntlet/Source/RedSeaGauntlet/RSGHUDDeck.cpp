@@ -162,7 +162,13 @@ void ARSGHUD::DrawDeckHUD(ARSGGameMode* GM, bool bPaused)
 				const bool bLast = Left <= 2 && S.ToSpawn == 0;
 				const bool bHurt = A.Hp < A.MaxHp && A.Flinch > 0.f;
 				const bool bMarked = bClimb || bHunt || bLast || (A.Hp < A.MaxHp && S.Clear(S.Eye(), A.Chest()));
-				if (!bMarked) continue;
+				if (!bMarked)
+				{
+					// faint marker over boarders in plain view
+					if (Dist < 40.f && ToScreen(A.Pos + Deck::V3(0, 0, A.Height() + 30.f), P) && (S.Clear(S.Eye(), A.Chest()) || S.Clear(S.Eye(), A.Eye())))
+						Chevron(P, Fade(CRed, 0.6f));
+					continue;
+				}
 				const Deck::V3 At = bClimb ? A.From + Deck::V3(0, 0, 220) : A.Pos + Deck::V3(0, 0, A.Height() + 35.f);
 				if (ToScreen(At, P))
 				{
@@ -193,6 +199,13 @@ void ARSGHUD::DrawDeckHUD(ARSGGameMode* GM, bool bPaused)
 			Tick4(CX + Gap, CY - T / 2, L, T); Tick4(CX - Gap - L, CY - T / 2, L, T);
 			Tick4(CX - T / 2, CY + Gap, T, L); Tick4(CX - T / 2, CY - Gap - L, T, L);
 			DRect(Canvas, CX - T / 2, CY - T / 2, T, T, C);
+		}
+		if (S.Ads > 0.6f && S.ReloadT <= 0.f)
+		{
+			// keep the true aim point visible through the sights
+			const float K = FMath::Clamp((S.Ads - 0.6f) / 0.4f, 0.f, 1.f), T = 4 * U;
+			DRect(Canvas, CX - T / 2 - 1, CY - T / 2 - 1, T + 2, T + 2, FLinearColor(0, 0, 0, 0.5f * K));
+			DRect(Canvas, CX - T / 2, CY - T / 2, T, T, S.Cur == 0 ? FLinearColor(1.f, 0.12f, 0.08f, K) : Fade(CWhite, K));
 		}
 		if (S.HitT > 0.f || S.KillT > 0.f)
 		{
