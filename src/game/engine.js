@@ -11,7 +11,7 @@ import { WEATHER_PRESETS } from '../data/vessels.js';
 import { computeCaptainStats, computePirateStats } from '../data/upgrades.js';
 import { createOcean, sampleWave } from './ocean.js';
 import { createSkyAndLighting } from './sky.js';
-import { createCargoShip, createPirateSkiff, createDestinationPort } from './vessels3d.js';
+import { createCargoShip, createPirateSkiff, createDestinationPort, seatWakeOnWater } from './vessels3d.js';
 import { FxManager } from './fx.js';
 
 export class GameEngine {
@@ -25,12 +25,13 @@ export class GameEngine {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
-      powerPreference: 'high-performance'
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.74;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -43,9 +44,9 @@ export class GameEngine {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.30, // crisp specular bloom on PBR metal and sun glitter
-      0.32, // tight radius
-      1.22  // HDR threshold keeps hull paint stable while catching chrome, glass, and tracers
+      0.16, // restrained specular bloom so the sky stays maritime blue
+      0.26, // tight radius
+      1.48  // HDR threshold keeps hull paint and sky stable while catching chrome, glass, and tracers
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -326,8 +327,8 @@ export class GameEngine {
     this.missionEntities.add(port.root);
 
     // Position camera immediately in dramatic 3/4 naval chase view
-    this.camera.position.set(24, 19, -36);
-    this.camera.lookAt(0, 5, 22);
+    this.camera.position.set(22, 18, -44);
+    this.camera.lookAt(0, 3.4, 14);
 
     this.mission = {
       role: 'captain',
@@ -694,7 +695,8 @@ export class GameEngine {
 
     const avgY = (mid.height * 2 + bow.height + stern.height + port.height + stbd.height) / 6;
     const maxY = Math.max(mid.height, bow.height, stern.height, port.height, stbd.height);
-    const envelopeY = avgY * 0.45 + maxY * 0.55;
+    // Ride the mean swell, with only a small crest bias so decks stay dry without hovering.
+    const envelopeY = avgY * 0.94 + maxY * 0.06;
     obj.position.set(x, envelopeY + yOffset, z);
 
     const pitchAngle = Math.atan2(stern.height - bow.height, halfLen * 2);
@@ -835,10 +837,11 @@ export class GameEngine {
     s.pos.addScaledVector(fwd, s.speed * dt);
     s.pos.x = THREE.MathUtils.clamp(s.pos.x, -160, 160);
 
-    this._applyBuoyancy(s.model.root, s.pos.x, s.pos.z, s.heading, 0.55, 0.65, 0.18, 18.0, 6.0);
+    this._applyBuoyancy(s.model.root, s.pos.x, s.pos.z, s.heading, 0.55, 0.65, -0.78, 18.0, 6.0);
 
     if (s.model.radarPivot) s.model.radarPivot.rotation.y += dt * 2.6;
     if (s.model.wake) s.model.wake.tex.offset.y -= dt * (s.speed * 0.085);
+    seatWakeOnWater(s.model, sampleWave(s.pos.x, s.pos.z, this.time, this.waveScale).height);
     for (const sl of s.model.searchlights) {
       sl.pivot.rotation.y = Math.sin(this.time * 0.7 + sl.side) * 0.45;
     }
@@ -864,12 +867,12 @@ export class GameEngine {
     // Dramatic elevated 3/4 naval chase camera (starboard-aft quarter looking past containers & bow!)
     const zScale = this.cameraZoom;
     const camTargetPos = s.pos.clone()
-      .addScaledVector(fwd, -36 * zScale)
-      .addScaledVector(right, 24 * zScale)
-      .add(new THREE.Vector3(0, 19 * zScale, 0));
+      .addScaledVector(fwd, -44 * zScale)
+      .addScaledVector(right, 22 * zScale)
+      .add(new THREE.Vector3(0, 18 * zScale, 0));
     this.camera.position.lerp(camTargetPos, 1 - Math.exp(-4.5 * dt));
     this._applyCameraShake(dt);
-    const lookTarget = s.pos.clone().addScaledVector(fwd, 24).add(new THREE.Vector3(0, 4.5, 0));
+    const lookTarget = s.pos.clone().addScaledVector(fwd, 14).add(new THREE.Vector3(0, 3.4, 0));
     this.camera.lookAt(lookTarget);
 
     this._updateAimPoint();
@@ -1102,8 +1105,9 @@ export class GameEngine {
         sk.pos.addScaledVector(toShip.normalize(), -(9.5 - dist));
       }
 
-      this._applyBuoyancy(sk.model.root, sk.pos.x, sk.pos.z, sk.heading, 0.75, 0.80, 0.24, 3.6, 1.3);
+      this._applyBuoyancy(sk.model.root, sk.pos.x, sk.pos.z, sk.heading, 0.75, 0.80, -0.42, 3.6, 1.3);
       if (sk.model.wake) sk.model.wake.tex.offset.y -= dt * (moveSpeed * 0.14);
+      seatWakeOnWater(sk.model, sampleWave(sk.pos.x, sk.pos.z, this.time, this.waveScale).height);
 
       sk.sprayTimer += dt;
       if (sk.sprayTimer > 0.12) {
@@ -1275,9 +1279,10 @@ export class GameEngine {
     const tFwd = new THREE.Vector3(Math.sin(t.heading), 0, Math.cos(t.heading));
     const speedFactor = t.hp < t.maxHp * 0.35 ? 0.72 : 1.0;
     t.pos.addScaledVector(tFwd, t.speed * speedFactor * dt);
-    this._applyBuoyancy(t.model.root, t.pos.x, t.pos.z, t.heading, 0.55, 0.65, 0.18, 18.0, 6.0);
+    this._applyBuoyancy(t.model.root, t.pos.x, t.pos.z, t.heading, 0.55, 0.65, -0.78, 18.0, 6.0);
     if (t.model.radarPivot) t.model.radarPivot.rotation.y += dt * 2.4;
     if (t.model.wake) t.model.wake.tex.offset.y -= dt * (t.speed * 0.085);
+    seatWakeOnWater(t.model, sampleWave(t.pos.x, t.pos.z, this.time, this.waveScale).height);
     for (const sl of t.model.searchlights) {
       sl.pivot.rotation.y = Math.sin(this.time * 0.8 + sl.side) * 0.5;
     }
@@ -1321,8 +1326,9 @@ export class GameEngine {
       p.pos.addScaledVector(toTarget.normalize(), -(10.5 - dNow));
     }
 
-    this._applyBuoyancy(p.model.root, p.pos.x, p.pos.z, p.heading, 0.75, 0.80, 0.24, 3.6, 1.3);
+    this._applyBuoyancy(p.model.root, p.pos.x, p.pos.z, p.heading, 0.75, 0.80, -0.42, 3.6, 1.3);
     if (p.model.wake) p.model.wake.tex.offset.y -= dt * (p.speed * 0.16);
+    seatWakeOnWater(p.model, sampleWave(p.pos.x, p.pos.z, this.time, this.waveScale).height);
 
     p.sprayTimer += dt;
     if (p.sprayTimer > 0.08 && p.speed > 12) {
@@ -1336,11 +1342,11 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
 
     const zScale = this.cameraZoom;
-    const camOffset = new THREE.Vector3(-Math.sin(p.heading) * 14.5 * zScale, 7.6 * zScale, -Math.cos(p.heading) * 14.5 * zScale);
+    const camOffset = new THREE.Vector3(-Math.sin(p.heading) * 16.8 * zScale, 16.4 * zScale, -Math.cos(p.heading) * 16.8 * zScale);
     this.camera.position.lerp(p.pos.clone().add(camOffset), 1 - Math.exp(-6.0 * dt));
     this._applyCameraShake(dt);
-    const lookBlend = p.pos.clone().lerp(t.pos, 0.48);
-    lookBlend.y = 4.6;
+    const lookBlend = p.pos.clone().lerp(t.pos, 0.18);
+    lookBlend.y = 0.85;
     this.camera.lookAt(lookBlend);
 
     this._updateAimPoint();
@@ -1393,8 +1399,9 @@ export class GameEngine {
       const wf = new THREE.Vector3(Math.sin(wm.heading), 0, Math.cos(wm.heading));
       const wSpeed = Math.min(25, Math.max(t.speed * 1.1, toG.length() * 1.2));
       wm.pos.addScaledVector(wf, wSpeed * dt);
-      this._applyBuoyancy(wm.model.root, wm.pos.x, wm.pos.z, wm.heading, 0.7, 0.8, 0.1);
+      this._applyBuoyancy(wm.model.root, wm.pos.x, wm.pos.z, wm.heading, 0.7, 0.8, -0.42);
       if (wm.model.wake) wm.model.wake.tex.offset.y -= dt * (wSpeed * 0.14);
+      seatWakeOnWater(wm.model, sampleWave(wm.pos.x, wm.pos.z, this.time, this.waveScale).height);
 
       const d = wm.pos.distanceTo(t.pos);
       if (d < 22) wingmenBoarding += 0.35;
@@ -1457,7 +1464,8 @@ export class GameEngine {
       const ef = new THREE.Vector3(Math.sin(es.heading), 0, Math.cos(es.heading));
       const chase = ed > 16 ? 26 : 12;
       es.pos.addScaledVector(ef, chase * dt);
-      this._applyBuoyancy(es.model.root, es.pos.x, es.pos.z, es.heading, 0.7, 0.8, 0.12);
+      this._applyBuoyancy(es.model.root, es.pos.x, es.pos.z, es.heading, 0.7, 0.8, -0.42);
+      seatWakeOnWater(es.model, sampleWave(es.pos.x, es.pos.z, this.time, this.waveScale).height);
       es.fireCooldown -= dt;
       if (ed < 95 && es.fireCooldown <= 0) {
         es.fireCooldown = 0.85 + Math.random() * 0.4;
@@ -1752,19 +1760,29 @@ export class GameEngine {
     const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
 
+    if (this.paused) {
+      if (!this.holdRender) {
+        this.sky.update(this.time, this.camera.position);
+        this.composer.render();
+      }
+      return;
+    }
+
     if (!this.paused) {
       this.time += dt;
 
       if (this.mode === 'menu' && this.showcase) {
         const main = this.showcase.main;
-        this._applyBuoyancy(main.root, 0, 0, 0.25, 0.28, 0.4, 0);
+        this._applyBuoyancy(main.root, 0, 0, 0.25, 0.28, 0.4, this.showcase.isSkiff ? -0.42 : -0.78);
         if (main.radarPivot) main.radarPivot.rotation.y += dt * 1.8;
         if (main.wake) main.wake.tex.offset.y -= dt * 1.2;
+        seatWakeOnWater(main, sampleWave(0, 0, this.time, this.waveScale).height);
 
         for (const fl of this.showcase.flankers) {
           const zBob = Math.sin(this.time * 0.9 + fl.offset.x) * 3;
-          this._applyBuoyancy(fl.model.root, fl.offset.x, fl.offset.z + zBob, fl.heading, 0.65, 0.75, 0.08);
+          this._applyBuoyancy(fl.model.root, fl.offset.x, fl.offset.z + zBob, fl.heading, 0.65, 0.75, -0.42);
           if (fl.model.wake) fl.model.wake.tex.offset.y -= dt * 2.2;
+          seatWakeOnWater(fl.model, sampleWave(fl.offset.x, fl.offset.z + zBob, this.time, this.waveScale).height);
         }
 
         const angle = 0.65 + this.time * 0.12;

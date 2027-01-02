@@ -5,7 +5,7 @@ A 3D WebGL (Three.js) Gulf of Aden maritime combat & career game. Command an arm
 ## Features
 - **Custom GLSL Gerstner Wave Ocean Shader** with 5 multi-directional waves, analytical normals, Fresnel sky reflection, sunlit subsurface scattering glow, specular sparkle path, whitecap foam, and matching CPU buoyancy so vessels pitch, roll, and heave on the real waves.
 - **Dynamic Atmospheric Sky & 4 Weather/Lighting Presets**: Blazing Noon, Golden Sunset, Stormy Squall, and Moonlit Night Raid with sweeping bridge searchlights.
-- **Blender 5.2 PBR Vessels**: Lofted cargo feeder, Somali panga skiff, M2 .50 cal turret, marine water cannon, and port gantry crane exported as compact `.glb` models, with the original procedural meshes kept as a load-time fallback.
+- **Blender 5.2 Weathered PBR Vessels**: Lofted cargo feeder, Somali panga skiff, M2 .50 cal turret, marine water cannon, and port gantry crane exported as `.glb` models with embedded albedo, normal, roughness/metallic, and AO maps. Procedural meshes remain as a load-time fallback.
 - **Procedural PBR Canvas Textures**: Corrugated weathered shipping containers, riveted steel hull plating, nonskid deck steel, wooden skiff planking for the fallback path.
 - **Visible 3D Vessel Upgrades**: Barbed/razor wire coils along gunwales, swiveling .50 cal deck turrets, high-pressure water monitors, LRAD acoustic dish, reinforced hull armor plates, flare pods, and armed security contractors.
 - **Two Full Career Modes**:

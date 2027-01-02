@@ -76,11 +76,11 @@ export class FxManager {
       const mat = new THREE.SpriteMaterial({
         map: mistTex,
         transparent: true,
-        opacity: 0.52,
+        opacity: 0.09,
         depthWrite: false
       });
       const sp = new THREE.Sprite(mat);
-      this._spawnParticle(sp, spawnPos, vel, 0.48, 0.75 * scale, 2.2 * scale, -8.5, 0.95, 0.48);
+      this._spawnParticle(sp, spawnPos, vel, 0.42, 0.42 * scale, 1.15 * scale, -8.5, 0.95, 0.36);
     }
   }
 

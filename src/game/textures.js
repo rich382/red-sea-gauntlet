@@ -335,45 +335,50 @@ export function getWakeTexture() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 256, 512);
 
-  // V-shaped frothy stern wake + center propeller turbulence
+  // Tileable turbulent foam: mesh taper + shader fades make the V, texture scrolls cleanly.
   for (let y = 0; y < 512; y++) {
-    const t = y / 512; // 0 = right behind stern, 1 = far behind
-    const fade = Math.pow(1 - t, 1.45) * Math.min(1, t * 14);
-    const armSpread = 16 + t * 94;
-
-    // Left & right V-arms
+    const wave = 0.5 + 0.5 * Math.sin(y * 0.085);
     for (const side of [-1, 1]) {
-      const cx = 128 + side * armSpread;
-      const w = 10 + t * 26;
+      const cx = 128 + side * (36 + wave * 18);
+      const w = 28 + wave * 10;
       const grad = ctx.createRadialGradient(cx, y, 0, cx, y, w);
-      grad.addColorStop(0, `rgba(240, 248, 255, ${(fade * 0.72).toFixed(3)})`);
-      grad.addColorStop(0.55, `rgba(210, 234, 248, ${(fade * 0.32).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(210, 234, 248, 0)');
+      grad.addColorStop(0, 'rgba(245, 252, 255, 0.78)');
+      grad.addColorStop(0.5, 'rgba(220, 240, 250, 0.34)');
+      grad.addColorStop(1, 'rgba(206, 232, 246, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(cx - w, y, w * 2, 2);
     }
-
-    // Center prop wash
-    const cw = 18 + t * 44;
-    const cgrad = ctx.createRadialGradient(128, y, 0, 128, y, cw);
-    cgrad.addColorStop(0, `rgba(230, 246, 255, ${(fade * 0.45).toFixed(3)})`);
+    const cgrad = ctx.createRadialGradient(128, y, 0, 128, y, 34);
+    cgrad.addColorStop(0, 'rgba(236, 248, 255, 0.62)');
     cgrad.addColorStop(1, 'rgba(200, 230, 245, 0)');
     ctx.fillStyle = cgrad;
-    ctx.fillRect(128 - cw, y, cw * 2, 2);
+    ctx.fillRect(94, y, 68, 2);
   }
 
-  // Lacy foam speckles
-  for (let i = 0; i < 1600; i++) {
-    const y = Math.random() * 480;
-    const t = y / 512;
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const x = 128 + side * (14 + t * 94 + (Math.random() - 0.5) * (20 + t * 38));
-    const a = (1 - t) * (0.25 + Math.random() * 0.55);
+  for (let i = 0; i < 2200; i++) {
+    const y = Math.random() * 512;
+    const x = 48 + Math.random() * 160;
+    const edge = Math.min(x / 42, (256 - x) / 42, 1);
+    const a = edge * (0.22 + Math.random() * 0.5);
     ctx.fillStyle = `rgba(255,255,255,${a.toFixed(2)})`;
     ctx.beginPath();
     ctx.arc(x, y, 1 + Math.random() * 2.4, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Force every canvas border to zero alpha so the ribbon never shows a cut edge.
+  const fade = ctx.createLinearGradient(0, 0, 48, 0);
+  fade.addColorStop(0, 'rgba(0,0,0,1)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 48, 512);
+  const fadeR = ctx.createLinearGradient(256, 0, 208, 0);
+  fadeR.addColorStop(0, 'rgba(0,0,0,1)');
+  fadeR.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fadeR;
+  ctx.fillRect(208, 0, 48, 512);
+  ctx.globalCompositeOperation = 'source-over';
 
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -381,6 +386,54 @@ export function getWakeTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   cache.set('wake_tex', tex);
+  return tex;
+}
+
+export function getBowFoamTexture() {
+  if (cache.has('bow_foam')) return cache.get('bow_foam');
+  const c = makeCanvas(256, 128);
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 128);
+  for (let i = 0; i < 90; i++) {
+    const x = 20 + Math.random() * 216;
+    const y = 30 + Math.random() * 68;
+    const r = 10 + Math.random() * 22;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(240, 250, 255, 0.55)');
+    g.addColorStop(1, 'rgba(220, 240, 250, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'destination-out';
+  const fadeX = ctx.createLinearGradient(0, 0, 36, 0);
+  fadeX.addColorStop(0, 'rgba(0,0,0,1)');
+  fadeX.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fadeX;
+  ctx.fillRect(0, 0, 36, 128);
+  const fadeXR = ctx.createLinearGradient(256, 0, 220, 0);
+  fadeXR.addColorStop(0, 'rgba(0,0,0,1)');
+  fadeXR.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fadeXR;
+  ctx.fillRect(220, 0, 36, 128);
+  const fadeY = ctx.createLinearGradient(0, 0, 0, 28);
+  fadeY.addColorStop(0, 'rgba(0,0,0,1)');
+  fadeY.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fadeY;
+  ctx.fillRect(0, 0, 256, 28);
+  const fadeYB = ctx.createLinearGradient(0, 128, 0, 100);
+  fadeYB.addColorStop(0, 'rgba(0,0,0,1)');
+  fadeYB.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fadeYB;
+  ctx.fillRect(0, 100, 256, 28);
+  ctx.globalCompositeOperation = 'source-over';
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cache.set('bow_foam', tex);
   return tex;
 }
 

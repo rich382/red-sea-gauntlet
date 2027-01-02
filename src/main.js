@@ -569,12 +569,79 @@ $('btn-ab-tertiary').addEventListener('click', (e) => {
 // Expose lightweight debug hook for automated verification
 window.__RSG = {
   renderFrame: () => {
+    engine.holdRender = true;
     engine.composer.render();
     const gl = engine.renderer.getContext();
     gl.finish();
+    engine.holdRender = false;
     return !gl.isContextLost();
   },
+  resetViewport: () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    engine.renderer.setSize(w, h, false);
+    engine.composer.setSize(w, h);
+    engine.camera.aspect = w / Math.max(1, h);
+    engine.camera.updateProjectionMatrix();
+    engine.composer.render();
+    engine.renderer.getContext().finish();
+    return [engine.renderer.domElement.width, engine.renderer.domElement.height];
+  },
   getState: () => ({ mode: engine.mode, career: currentCareer }),
+  debugBootBand: () => {
+    const root = engine.mission?.ship?.model?.root;
+    if (!root) return null;
+    const hits = [];
+    root.traverse((obj) => {
+      if (obj.name === 'boot_top_band' || obj.material?.name === 'boot_top') {
+        obj.updateMatrixWorld(true);
+        const p = obj.getWorldPosition(new obj.position.constructor());
+        obj.geometry?.computeBoundingBox?.();
+        const bb = obj.geometry?.boundingBox;
+        const corners = [];
+        if (bb) {
+          for (const x of [bb.min.x, bb.max.x]) {
+            for (const y of [bb.min.y, bb.max.y]) {
+              for (const z of [bb.min.z, bb.max.z]) {
+                const c = obj.position.clone().set(x, y, z);
+                obj.localToWorld(c);
+                corners.push(c);
+              }
+            }
+          }
+        }
+        const ys = corners.map((c) => c.y);
+        const zs = corners.map((c) => c.z);
+        const sternYs = [];
+        const pos = obj.geometry?.attributes?.position;
+        if (pos) {
+          for (let i = 0; i < pos.count; i++) {
+            if (pos.getZ(i) < -18.4) {
+              const c = obj.position.clone().set(pos.getX(i), pos.getY(i), pos.getZ(i));
+              obj.localToWorld(c);
+              sternYs.push(Number(c.y.toFixed(3)));
+            }
+          }
+        }
+        hits.push({
+          name: obj.name,
+          visible: obj.visible,
+          type: obj.type,
+          mat: obj.material?.name,
+          side: obj.material?.side,
+          color: obj.material?.color?.getHexString?.(),
+          map: Boolean(obj.material?.map),
+          world: [p.x, p.y, p.z].map((n) => Number(n.toFixed(3))),
+          worldY: ys.length ? [Math.min(...ys), Math.max(...ys)].map((n) => Number(n.toFixed(3))) : null,
+          worldZ: zs.length ? [Math.min(...zs), Math.max(...zs)].map((n) => Number(n.toFixed(3))) : null,
+          sternYs,
+          parent: obj.parent?.name
+        });
+      }
+    });
+    const cam = engine.camera.position;
+    return { hits, cam: [cam.x, cam.y, cam.z].map((n) => Number(n.toFixed(2))), ship: root.position.toArray().map((n) => Number(n.toFixed(2))) };
+  },
   debugSetVoyageProgress: (progress) => {
     const mission = engine.mission;
     if (!mission || mission.role !== 'captain') return false;
@@ -666,8 +733,9 @@ window.__RSG = {
       obj.traverseAncestors((parent) => { if (!parent.visible) hidden = true; });
       if (hidden) return;
       const pos = obj.geometry.attributes.position;
-      if (!obj.geometry.index) return;
-      const idx = obj.geometry.index.array;
+      const idx = obj.geometry.index
+        ? obj.geometry.index.array
+        : Array.from({ length: pos.count }, (_, i) => i);
       const ids = new Map();
       const vertexId = (i) => {
         const key = [pos.getX(i), pos.getY(i), pos.getZ(i)].map(n => n.toFixed(4)).join(',');
@@ -709,14 +777,16 @@ window.__RSG = {
     const vessel = view === 'skiff' ? m.player.model.root
       : (m.role === 'captain' ? m.ship.model.root : m.target.model.root);
     vessel.updateMatrixWorld(true);
-    const offset = view === 'skiff' ? [7.5, 5.0, -10.5]
-      : view === 'side' ? [30, 5, 5]
-      : view === 'bow' ? [22, 9, 46]
-      : [16, 5.5, -34];
-    const target = view === 'skiff' ? [0, 0.8, 0]
-      : view === 'side' ? [0, 2, 2]
-      : view === 'bow' ? [0, 3, 16]
-      : [0, 1.6, -16];
+    const offset = view === 'skiff' ? [7.5, 5.2, -10.5]
+      : view === 'side' ? [34, 7.2, 2]
+      : view === 'bow' ? [26, 11.5, 50]
+      : view === 'stern-on' ? [0.2, 3.8, -28]
+      : [18, 4.8, -32];
+    const target = view === 'skiff' ? [0, 0.9, -0.4]
+      : view === 'side' ? [0, 2.2, 0]
+      : view === 'bow' ? [0, 2.4, 17]
+      : view === 'stern-on' ? [0, 0.55, -18.4]
+      : [0, 1.4, -16];
     const p = vessel.position.clone();
     const cam = engine.camera.position.clone();
     cam.set(offset[0], offset[1], offset[2]);
@@ -727,10 +797,25 @@ window.__RSG = {
     engine.camera.fov = 48;
     engine.camera.updateProjectionMatrix();
     engine.camera.lookAt(p);
+    engine.camera.updateMatrixWorld(true);
+    engine.sky.update(engine.time, engine.camera.position);
+    if (engine.ocean) engine.ocean.update(engine.time, vessel.position.x, vessel.position.z);
     const hud = document.getElementById('screen-hud');
     hud.style.visibility = 'hidden';
+    if (engine.aimReticle) engine.aimReticle.visible = false;
+    if (engine.lockRing) engine.lockRing.visible = false;
+    engine.composer.render();
     engine.composer.render();
     return true;
+  },
+  capturePng: () => {
+    engine.holdRender = true;
+    engine.composer.render();
+    const gl = engine.renderer.getContext();
+    gl.finish();
+    const url = engine.renderer.domElement.toDataURL('image/png');
+    engine.holdRender = false;
+    return url;
   }
 };
 

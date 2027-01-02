@@ -175,41 +175,43 @@ const FRAGMENT_SHADER = /* glsl */ `
     float NdotV = max(dot(N, V), 0.0);
     float fresnel = 0.025 + 0.975 * pow(1.0 - NdotV, 4.4);
 
-    // True sky reflection gradient based on reflected ray elevation
+    // True sky reflection gradient based on reflected ray elevation.
+    // Keep the reflected sky maritime-blue so troughs never pick up muddy haze.
     vec3 R = reflect(-V, N);
     float rElev = clamp(R.y, 0.0, 1.0);
-    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(rElev, 0.45));
-    // Subtle sun corona in sky reflection
+    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(rElev, 0.52));
+    skyRefl = mix(skyRefl, uSkyTop, 0.18);
     float rSun = pow(max(dot(R, L), 0.0), 28.0);
-    skyRefl += uSunColor * rSun * 0.45;
+    skyRefl += uSunColor * rSun * 0.38;
 
     // Deep sapphire troughs + emerald-turquoise subsurface scattering on backlit crests
     float crestNorm = clamp((vCrest + 1.2) * 0.36, 0.0, 1.0);
-    vec3 waterBody = mix(uDeepColor, uShallowColor, crestNorm * 0.55);
+    vec3 waterBody = mix(uDeepColor, uShallowColor, crestNorm * 0.62);
 
     float sss = pow(max(dot(V, normalize(-L + N * 0.55)), 0.0), 3.6) * clamp(vCrest * 0.55 + 0.35, 0.0, 1.0);
-    waterBody += uShallowColor * (0.65 + 0.75 * uSunColor) * sss * 0.85;
+    waterBody += uShallowColor * sss * 0.88;
 
     float NdotL = max(dot(N, L), 0.0);
-    waterBody *= (0.48 + 0.62 * NdotL);
+    waterBody *= (0.50 + 0.58 * NdotL);
 
     // Blend refracted water body and Fresnel sky reflection
-    vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 0.78, 0.03, 0.82));
+    vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 0.48, 0.02, 0.58));
 
     // Crisp dual-lobe sun specular glitter dancing on the micro-ripples
     vec3 H = normalize(L + V);
     float NdotH = max(dot(N, H), 0.0);
     float glitter = pow(NdotH, 480.0) * 5.6;
-    float sunPath = pow(NdotH, 46.0) * 0.40;
-    col += uSunColor * (glitter + sunPath);
+    float sunPath = pow(NdotH, 46.0) * 0.28;
+    col += vec3(0.92, 0.96, 1.0) * glitter;
+    col += uSunColor * sunPath;
 
     // Lacy wind-streaked whitecap foam on steep crests
     vec2 foamUv = xz * 0.34 + vec2(uTime * 0.32, uTime * 0.18);
     float lacy = noise(foamUv) * 0.5 + noise(foamUv * 2.8 - uTime * 0.35) * 0.32 + noise(foamUv * 6.4) * 0.18;
-    float crestMask = smoothstep(0.20, 0.42, vFoam * 1.45 + lacy * 0.26);
-    float foamAlpha = crestMask * smoothstep(0.45, 0.76, lacy) * (0.45 + 0.55 * detailFade);
-    vec3 foamCol = mix(uSkyHorizon * 0.75, vec3(0.97, 0.99, 1.0), 0.55 + 0.45 * NdotL);
-    col = mix(col, foamCol, clamp(foamAlpha * 0.82, 0.0, 0.85));
+    float crestMask = smoothstep(0.24, 0.46, vFoam * 1.35 + lacy * 0.22);
+    float foamAlpha = crestMask * smoothstep(0.48, 0.78, lacy) * (0.40 + 0.60 * detailFade);
+    vec3 foamCol = mix(vec3(0.74, 0.87, 0.93), vec3(0.96, 0.99, 1.0), 0.50 + 0.50 * NdotL);
+    col = mix(col, foamCol, clamp(foamAlpha * 0.68, 0.0, 0.72));
 
     // Seamless atmospheric horizon haze
     float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
@@ -234,8 +236,8 @@ export function createOcean(weatherPreset, waveScale = 1.0) {
       uWaveScale: { value: waveScale },
       uSunDir: { value: sunDir },
       uSunColor: { value: new THREE.Color(weatherPreset.sunColor) },
-      uSkyTop: { value: new THREE.Color(weatherPreset.skyTop) },
-      uSkyHorizon: { value: new THREE.Color(weatherPreset.skyHorizon) },
+      uSkyTop: { value: new THREE.Color(weatherPreset.oceanSkyTop || weatherPreset.skyTop) },
+      uSkyHorizon: { value: new THREE.Color(weatherPreset.oceanSkyHorizon || weatherPreset.skyHorizon) },
       uFogColor: { value: new THREE.Color(weatherPreset.fogColor) },
       uFogDensity: { value: weatherPreset.fogDensity },
       uDeepColor: { value: new THREE.Color(...weatherPreset.oceanDeep) },
@@ -257,8 +259,8 @@ export function createOcean(weatherPreset, waveScale = 1.0) {
       mat.uniforms.uWaveScale.value = newWaveScale;
       mat.uniforms.uSunDir.value.set(...getSunDirectionFromPreset(preset)).normalize();
       mat.uniforms.uSunColor.value.setHex(preset.sunColor);
-      mat.uniforms.uSkyTop.value.setHex(preset.skyTop);
-      mat.uniforms.uSkyHorizon.value.setHex(preset.skyHorizon);
+      mat.uniforms.uSkyTop.value.setHex(preset.oceanSkyTop || preset.skyTop);
+      mat.uniforms.uSkyHorizon.value.setHex(preset.oceanSkyHorizon || preset.skyHorizon);
       mat.uniforms.uFogColor.value.setHex(preset.fogColor);
       mat.uniforms.uFogDensity.value = preset.fogDensity;
       mat.uniforms.uDeepColor.value.setRGB(...preset.oceanDeep);

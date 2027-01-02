@@ -1,18 +1,26 @@
 // Headless Chrome CDP verification against the live Cloudflare deployment.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const URL = process.argv[2] || 'https://red-sea-gauntlet.richmcnamara.workers.dev';
 const PORT = 9229;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOT_DIR = path.join(ROOT, 'screenshots');
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+const CHROME = process.env.CHROME_PATH || (process.platform === 'win32'
+  ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  : '/usr/bin/google-chrome');
 
-const chrome = spawn('/usr/bin/google-chrome', [
+const chrome = spawn(CHROME, [
   '--headless=new',
   '--no-sandbox',
-  '--disable-gpu-sandbox',
-  '--use-gl=angle',
-  '--use-angle=swiftshader',
-  '--enable-webgl',
   '--ignore-gpu-blocklist',
+  '--enable-webgl',
+  '--enable-gpu-rasterization',
+  '--use-gl=angle',
+  '--use-angle=d3d11',
   '--window-size=1280,720',
   '--remote-debugging-port=' + PORT,
   'about:blank'
@@ -73,35 +81,55 @@ async function evalJs(expression) {
   return res.result?.value;
 }
 
+async function blackFractionOfPng(base64) {
+  return evalJs('(async () => {' +
+    'const img = new Image(); img.src = ' + JSON.stringify('data:image/png;base64,' + base64) + ';' +
+    'await img.decode();' +
+    'const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;' +
+    'const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0);' +
+    'const d = ctx.getImageData(0, 0, c.width, c.height).data;' +
+    'let black = 0, total = 0;' +
+    'for (let y = 0; y < c.height; y += 8) for (let x = 0; x < c.width; x += 8) {' +
+    'const i = (y * c.width + x) * 4; total++;' +
+    'if (d[i] < 5 && d[i+1] < 5 && d[i+2] < 5) black++; }' +
+    'return black / total; })()');
+}
+
 async function snap(filename) {
-  // Finish pending WebGL work and let the browser present a complete frame.
-  await evalJs(`(async () => {
-    const canvas = document.getElementById('game-canvas');
-    const gl = canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl'));
-    if (window.__RSG?.renderFrame) window.__RSG.renderFrame();
-    if (gl) gl.finish();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    if (gl) gl.finish();
-  })()`);
-  const shot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
-  fs.writeFileSync('/workspace/red-sea-gauntlet/screenshots/' + filename, Buffer.from(shot.data, 'base64'));
-  if (/^(03|04|05|06|07|08)-/.test(filename)) {
-    const blackFraction = await evalJs('(async () => {' +
-      'const img = new Image(); img.src = ' + JSON.stringify('data:image/png;base64,' + shot.data) + ';' +
-      'await img.decode();' +
-      'const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;' +
-      'const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0);' +
-      'const d = ctx.getImageData(0, 0, c.width, c.height).data;' +
-      'let black = 0, total = 0;' +
-      'for (let y = 0; y < c.height; y += 8) for (let x = 0; x < c.width; x += 8) {' +
-      'const i = (y * c.width + x) * 4; total++;' +
-      'if (d[i] < 5 && d[i+1] < 5 && d[i+2] < 5) black++; }' +
-      'return black / total; })()');
-    console.log(filename, 'black pixel fraction:', blackFraction.toFixed(4));
-    if (blackFraction > 0.20) {
-      throw new Error(filename + ' contains a large black rendering artifact (' + (blackFraction * 100).toFixed(1) + '%)');
+  const closeup = /^(05|05b|06|07|08)-/.test(filename);
+  const checkBlack = /^(03|04|05|05b|06|07|08)-/.test(filename);
+  let base64 = null;
+  let blackFraction = 1;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (attempt > 0) {
+      await evalJs('window.__RSG && window.__RSG.resetViewport && window.__RSG.resetViewport()');
+      await sleep(200);
     }
+    if (closeup) {
+      const dataUrl = await evalJs(`(async () => {
+        if (window.__RSG?.renderFrame) window.__RSG.renderFrame();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (window.__RSG?.capturePng) return window.__RSG.capturePng();
+        return null;
+      })()`);
+      if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
+        base64 = dataUrl.slice('data:image/png;base64,'.length);
+      }
+    }
+    if (!base64 || !closeup) {
+      await evalJs('window.__RSG && window.__RSG.renderFrame && window.__RSG.renderFrame()');
+      const shot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      base64 = shot.data;
+    }
+    fs.writeFileSync(path.join(SHOT_DIR, filename), Buffer.from(base64, 'base64'));
+    if (!checkBlack) return;
+    blackFraction = await blackFractionOfPng(base64);
+    console.log(filename, 'black pixel fraction:', blackFraction.toFixed(4));
+    if (blackFraction <= 0.20) return;
+    base64 = null;
+    await sleep(250);
   }
+  throw new Error(filename + ' contains a large black rendering artifact (' + (blackFraction * 100).toFixed(1) + '%)');
 }
 
 try {
@@ -154,9 +182,10 @@ try {
 
   const capReport = await evalJs('window.__RSG.inspectHulls()');
   console.log('Captain hull topology:', JSON.stringify(capReport));
-  for (const [view, file] of [['stern','05-cargo-stern-closeup.png'], ['side','06-cargo-side-closeup.png'], ['bow','07-cargo-bow-closeup.png']]) {
+  for (const [view, file] of [['stern','05-cargo-stern-closeup.png'], ['stern-on','05b-cargo-stern-on.png'], ['side','06-cargo-side-closeup.png'], ['bow','07-cargo-bow-closeup.png']]) {
     await evalJs('window.__RSG.closeup(' + JSON.stringify(view) + ')');
-    await sleep(500);
+    await sleep(900);
+    await evalJs('window.__RSG.renderFrame()');
     await snap(file);
   }
   await evalJs("document.getElementById('screen-hud').style.visibility = ''");

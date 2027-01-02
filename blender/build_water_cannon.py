@@ -14,7 +14,7 @@ from lib_mesh import (  # noqa: E402
     add_sphere,
     add_torus,
     export_glb,
-    make_material,
+    make_pbr_material,
     render_preview,
     reset_scene,
 )
@@ -22,10 +22,10 @@ from lib_mesh import (  # noqa: E402
 
 def build():
     reset_scene()
-    red = make_material("monitor_red", (0.78, 0.10, 0.10), metallic=0.62, roughness=0.30)
-    chrome = make_material("monitor_chrome", (0.80, 0.84, 0.88), metallic=0.95, roughness=0.16)
-    dark = make_material("monitor_dark", (0.12, 0.13, 0.15), metallic=0.8, roughness=0.34)
-    brass = make_material("monitor_brass", (0.62, 0.46, 0.16), metallic=0.88, roughness=0.28)
+    red = make_pbr_material("monitor_red", "red_paint", metallic=0.62, roughness=0.30)
+    chrome = make_pbr_material("monitor_chrome", "chrome", metallic=0.95, roughness=0.16)
+    dark = make_pbr_material("monitor_dark", "gunmetal", metallic=0.8, roughness=0.34)
+    brass = make_pbr_material("monitor_brass", "brass", metallic=0.88, roughness=0.28)
 
     add_cylinder("base_flange", 0.34, 0.10, (0.0, 0.0, 0.05), dark, verts=16)
     add_cylinder("stand", 0.20, 0.82, (0.0, 0.0, 0.48), red, verts=16)
