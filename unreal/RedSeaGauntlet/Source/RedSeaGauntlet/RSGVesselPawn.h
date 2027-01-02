@@ -46,6 +46,19 @@ public:
 	UPROPERTY() bool bDead = false;
 	UPROPERTY() FVector AimPoint = FVector::ZeroVector;
 
+	// Visual hull description (cm)
+	float HullHalfLength = 3200.f;
+	float HullHalfWidth = 520.f;
+	float WaveResponse = 0.25f;
+	float WaveDamping = 1.5f;
+	float FxClock = 0.f;
+	float SinkTime = 0.f;
+	bool bOpenHull = false;
+	bool bDeathFxDone = false;
+	virtual void TickVesselFx(float DeltaSeconds) {}
+	virtual void OnVesselDestroyed() {}
+	FVector HullPoint(const FVector& Local) const;
+
 	void InputThrottle(float V);
 	void InputSteer(float V);
 	void InputLookYaw(float V);

@@ -5,17 +5,8 @@
 #include "RSGOceanActor.generated.h"
 
 class UProceduralMeshComponent;
-
-USTRUCT()
-struct FRGWave
-{
-	GENERATED_BODY()
-
-	FVector2D Dir = FVector2D(1.f, 0.f);
-	float Steepness = 0.08f;
-	float Wavelength = 6400.f;
-	float Speed = 1.f;
-};
+class UMaterialInstanceDynamic;
+class UStaticMeshComponent;
 
 UCLASS()
 class REDSEAGAUNTLET_API ARSGOceanActor : public AActor
@@ -32,20 +23,14 @@ public:
 	void Follow(const FVector& WorldLocation);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Coast;
 	UPROPERTY() float WaveScale = 1.f;
 	UPROPERTY() float TimeSeconds = 0.f;
 
 private:
 	void BuildGrid();
-	void Displace();
+	void PushVessels(const FVector& CamLoc);
 
-	TArray<FRGWave> Waves;
-	TArray<FVector> RestPositions;
-	TArray<FVector> Vertices;
-	TArray<FVector> Normals;
-	TArray<FVector2D> UVs;
-	TArray<int32> Indices;
-	TArray<FLinearColor> Colors;
-	int32 GridRes = 220;
-	float GridSize = 140000.f;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> OceanMid;
+	static constexpr int32 MaxVessels = 8;
 };

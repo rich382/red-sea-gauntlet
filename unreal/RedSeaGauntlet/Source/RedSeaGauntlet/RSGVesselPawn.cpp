@@ -7,6 +7,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "RSGFx.h"
 
 ARSGVesselPawn::ARSGVesselPawn()
 {
@@ -26,7 +28,11 @@ ARSGVesselPawn::ARSGVesselPawn()
 	CameraBoom->bDoCollisionTest = false;
 	CameraBoom->bUsePawnControlRotation = false;
 	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 900.f));
-	CameraBoom->SetRelativeRotation(FRotator(-14.f, 180.f, 0.f));
+	CameraBoom->SetRelativeRotation(FRotator(-14.f, 0.f, 0.f));
+	CameraBoom->bInheritPitch = false;
+	CameraBoom->bInheritRoll = false;
+	CameraBoom->bEnableCameraLag = true;
+	CameraBoom->CameraLagSpeed = 6.f;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom);
@@ -113,22 +119,43 @@ void ARSGVesselPawn::TintFallback(const FLinearColor& Color)
 	}
 }
 
+FVector ARSGVesselPawn::HullPoint(const FVector& Local) const
+{
+	return GetActorTransform().TransformPosition(Local);
+}
+
 void ARSGVesselPawn::ApplyWaveMotion(float DeltaSeconds)
 {
-	FVector Loc = GetActorLocation();
-	float Height = 0.f;
-	FVector Normal = FVector::UpVector;
-	if (Ocean.IsValid())
+	if (!Ocean.IsValid())
 	{
-		Height = Ocean->SampleHeight(Loc.X, Loc.Y, &Normal);
+		TArray<AActor*> Oceans;
+		UGameplayStatics::GetAllActorsOfClass(this, ARSGOceanActor::StaticClass(), Oceans);
+		if (Oceans.Num() > 0) Ocean = Cast<ARSGOceanActor>(Oceans[0]);
+		if (!Ocean.IsValid()) return;
 	}
-	Loc.Z = FMath::FInterpTo(Loc.Z, Height + 40.f, DeltaSeconds, 4.5f);
-	SetActorLocation(Loc);
-
+	FVector Loc = GetActorLocation();
 	const FRotator Current = GetActorRotation();
-	const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(-Normal.X, Normal.Z)) * 0.55f;
-	const float Roll = FMath::RadiansToDegrees(FMath::Atan2(Normal.Y, Normal.Z)) * 0.55f;
-	SetActorRotation(FRotator(Pitch, Current.Yaw, Roll));
+	const FRotator YawOnly(0.f, Current.Yaw, 0.f);
+	const FVector Fwd = YawOnly.Vector();
+	const FVector Right = FRotationMatrix(YawOnly).GetUnitAxis(EAxis::Y);
+	const float L = HullHalfLength * 0.8f, W = HullHalfWidth;
+	auto H = [&](const FVector& O) { return Ocean->SampleHeight(Loc.X + O.X, Loc.Y + O.Y); };
+	const float Hf = H(Fwd * L), Hb = H(Fwd * -L), Hr = H(Right * W), Hl = H(Right * -W);
+	const float Avg = (Hf + Hb + Hr + Hl + H(FVector::ZeroVector)) / 5.f;
+
+	float Pitch = FMath::RadiansToDegrees(FMath::Atan2(Hf - Hb, 2.f * L)) * WaveResponse;
+	// positive roll lowers the right side in Unreal
+	float Roll = FMath::RadiansToDegrees(FMath::Atan2(Hl - Hr, 2.f * W)) * WaveResponse;
+	if (bOpenHull)
+	{
+		const float Sp = FMath::Clamp(Speed / 2000.f, 0.f, 1.f);
+		Pitch += 4.f * Sp;
+		Roll += Steer * 10.f * Sp;
+	}
+	Loc.Z = FMath::FInterpTo((float)Loc.Z, Avg, DeltaSeconds, WaveDamping * 2.f);
+	SetActorLocation(Loc);
+	SetActorRotation(FRotator(FMath::FInterpTo((float)Current.Pitch, Pitch, DeltaSeconds, WaveDamping), Current.Yaw,
+		FMath::FInterpTo((float)Current.Roll, Roll, DeltaSeconds, WaveDamping)));
 }
 
 void ARSGVesselPawn::ApplyDamage(float Amount)
@@ -164,19 +191,28 @@ void ARSGVesselPawn::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (bDead)
 	{
+		if (!bDeathFxDone)
+		{
+			bDeathFxDone = true;
+			Speed = 0.f;
+			OnVesselDestroyed();
+		}
+		SinkTime += DeltaSeconds;
+		TickVesselFx(DeltaSeconds);
 		return;
 	}
 
 	const float TargetSpeed = Throttle * MaxSpeed;
 	Speed = FMath::FInterpTo(Speed, TargetSpeed, DeltaSeconds, Accel / FMath::Max(200.f, MaxSpeed));
 	AddActorWorldRotation(FRotator(0.f, Steer * TurnRate * DeltaSeconds, 0.f));
-	AddActorWorldOffset(GetActorForwardVector() * Speed * DeltaSeconds, true);
+	AddActorWorldOffset(FRotator(0.f, GetActorRotation().Yaw, 0.f).Vector() * Speed * DeltaSeconds, true);
 
 	ApplyWaveMotion(DeltaSeconds);
+	TickVesselFx(DeltaSeconds);
 
 	if (bPlayerControlledVessel)
 	{
-		CameraBoom->SetRelativeRotation(FRotator(CameraPitch, 180.f + CameraYaw, 0.f));
+		CameraBoom->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0.f));
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
 			FVector World, Dir;

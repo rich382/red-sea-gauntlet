@@ -26,6 +26,10 @@ public:
 	void ApplyKnockback(const FVector& Impulse);
 	void Disrupt(float Seconds);
 	void SetTargetShip(ARSGCaptainShip* Ship);
+	virtual void TickVesselFx(float DeltaSeconds) override;
+	virtual void OnVesselDestroyed() override;
+	void FireAtShipFx();
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> BowGun;
 
 	UPROPERTY() FRGPirateStats Stats;
 	UPROPERTY() bool bIsAI = false;

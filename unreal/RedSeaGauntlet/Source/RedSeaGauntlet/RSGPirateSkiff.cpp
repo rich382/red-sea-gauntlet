@@ -4,14 +4,24 @@
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
-#include "DrawDebugHelpers.h"
+#include "RSGFx.h"
 #include "Engine/World.h"
 
 ARSGPirateSkiff::ARSGPirateSkiff()
 {
-	Collision->SetBoxExtent(FVector(420.f, 140.f, 90.f));
-	CameraBoom->TargetArmLength = 1800.f;
-	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 280.f));
+	Collision->SetBoxExtent(FVector(340.f, 150.f, 90.f));
+	HullHalfLength = 330.f;
+	HullHalfWidth = 145.f;
+	WaveResponse = 0.9f;
+	WaveDamping = 5.f;
+	bOpenHull = true;
+	CameraBoom->TargetArmLength = 1500.f;
+	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 260.f));
+	BowGun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BowGun"));
+	BowGun->SetupAttachment(Collision);
+	BowGun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BowGun->SetRelativeLocation(FVector(150.f, 0.f, 20.f));
+	BowGun->SetRelativeScale3D(FVector(0.75f));
 	MaxSpeed = 2400.f;
 	TurnRate = 78.f;
 	Accel = 900.f;
@@ -21,18 +31,81 @@ ARSGPirateSkiff::ARSGPirateSkiff()
 void ARSGPirateSkiff::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UStaticMesh* Skiff = LoadHeroMesh(TEXT("/Game/Meshes/SM_PirateSkiff.SM_PirateSkiff")))
+	if (UStaticMesh* Gun = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Gun2_F.SM_Gun2_F")))
+	{
+		BowGun->SetStaticMesh(Gun);
+	}
+	if (UStaticMesh* Skiff = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Skiff2_F.SM_Skiff2_F")))
 	{
 		HullMesh->SetStaticMesh(Skiff);
-		HullMesh->SetRelativeLocation(FVector(0.f, 0.f, -40.f));
-		AlignHeroMesh(HullMesh);
-		ApplyHeroMaterials(HullMesh);
 	}
 	else
 	{
 		TintFallback(FLinearColor(0.55f, 0.62f, 0.58f));
 		HullMesh->SetRelativeScale3D(FVector(8.f, 2.4f, 1.4f));
 	}
+}
+
+void ARSGPirateSkiff::TickVesselFx(float DeltaSeconds)
+{
+	if (bDead)
+	{
+		if (IsHidden()) return;
+		AddActorWorldOffset(FVector(0, 0, -25.f * DeltaSeconds));
+		AddActorLocalRotation(FRotator(6.f * DeltaSeconds, 0.f, 8.f * DeltaSeconds));
+		if (SinkTime > 9.f)
+		{
+			SetActorHiddenInGame(true);
+			SetActorEnableCollision(false);
+			return;
+		}
+	}
+	FxClock += DeltaSeconds;
+	if (FxClock < (bDead ? 0.1f : 0.04f)) return;
+	FxClock = 0.f;
+	ARSGFx* Fx = ARSGFx::Get(GetWorld());
+	if (!Fx) return;
+	if (bDead)
+	{
+		FVector P = GetActorLocation();
+		P.Z = FMath::Max(P.Z, 30.0);
+		Fx->Smoke(P, 0.8f, SinkTime < 5.f ? 1.f : 0.75f);
+		return;
+	}
+	if (Health < MaxHealth * 0.5f && FMath::FRand() < 0.3f)
+	{
+		Fx->Smoke(HullPoint(FVector(-260.f, 0.f, 100.f)), 0.5f, 0.7f);
+	}
+	const float Sp = FMath::Clamp(Speed / 2000.f, 0.f, 1.2f);
+	if (Sp < 0.2f) return;
+	const FVector Fwd = GetActorForwardVector(), Right = GetActorRightVector();
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		Fx->Spray(HullPoint(FVector(120.f, Side * 130.f, 10.f)), Fwd * Speed * 0.55f + Right * (Side * 380.f * Sp) + FVector(0, 0, 260.f * Sp), 0.8f);
+	}
+	Fx->Spray(HullPoint(FVector(-340.f, 0.f, 10.f)), Fwd * Speed * 0.2f + FVector(0, 0, 320.f * Sp), 0.9f);
+}
+
+void ARSGPirateSkiff::OnVesselDestroyed()
+{
+	if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
+	{
+		Fx->Explosion(GetActorLocation() + FVector(0, 0, 100), 1.f);
+		Fx->Splash(GetActorLocation(), 2.5f);
+	}
+}
+
+void ARSGPirateSkiff::FireAtShipFx()
+{
+	ARSGFx* Fx = ARSGFx::Get(GetWorld());
+	if (!Fx || !TargetShip.IsValid()) return;
+	const FVector Local = TargetShip->GetActorTransform().InverseTransformPosition(GetActorLocation());
+	const float Side = Local.Y >= 0.f ? 1.f : -1.f;
+	const bool bHit = FMath::FRand() < 0.65f;
+	const FVector Target = TargetShip->HullPoint(FVector(FMath::Clamp((float)Local.X, -2200.f, 2200.f) + FMath::FRandRange(-700.f, 700.f),
+		Side * (bHit ? 530.f : FMath::FRandRange(700.f, 1400.f)), bHit ? FMath::FRandRange(80.f, 380.f) : 0.f));
+	const FVector Muzzle = HullPoint(FVector(270.f, 0.f, 80.f));
+	Fx->Tracer(Muzzle, Target, bHit, 1.f);
 }
 
 void ARSGPirateSkiff::ConfigureFromCareer(const FRGCareer& Career)
@@ -71,7 +144,7 @@ void ARSGPirateSkiff::FireRpg()
 	}
 	RpgCooldown = Stats.RpgCooldown;
 	TargetShip->ApplyDamage(Stats.RpgDamage);
-	DrawDebugLine(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 80.f), TargetShip->GetActorLocation(), FColor::Red, false, 0.25f, 0, 10.f);
+	if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->Rocket(HullPoint(FVector(0.f, 0.f, 150.f)), TargetShip->HullPoint(FVector(FMath::FRandRange(-1200.f, 1200.f), 0.f, 450.f)));
 }
 
 void ARSGPirateSkiff::ApplyKnockback(const FVector& Impulse)
@@ -124,7 +197,7 @@ void ARSGPirateSkiff::Tick(float DeltaSeconds)
 		{
 			FireCooldown = AIFireInterval;
 			TargetShip->ApplyDamage(AIDamage);
-			DrawDebugLine(GetWorld(), GetActorLocation(), TargetShip->GetActorLocation(), FColor(255, 80, 40), false, 0.08f, 0, 4.f);
+			FireAtShipFx();
 		}
 	}
 
@@ -139,11 +212,15 @@ void ARSGPirateSkiff::Tick(float DeltaSeconds)
 		if (bFiring && FireCooldown <= 0.f)
 		{
 			FireCooldown = 1.f / FMath::Max(1.f, Stats.FireRate);
-			const FVector Start = GetActorLocation() + FVector(0.f, 0.f, 90.f);
-			DrawDebugLine(GetWorld(), Start, AimPoint, FColor(255, 220, 90), false, 0.05f, 0, 4.f);
+
 			if (FVector::Dist(AimPoint, TargetShip->GetActorLocation()) < 1600.f || FVector::Dist(GetActorLocation(), TargetShip->GetActorLocation()) < 7000.f)
 			{
 				TargetShip->ApplyDamage(Stats.BulletDamage);
+				FireAtShipFx();
+			}
+			else if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
+			{
+				Fx->Tracer(HullPoint(FVector(270.f, 0.f, 80.f)), FVector(AimPoint.X, AimPoint.Y, 0.0), false, 1.f);
 			}
 		}
 

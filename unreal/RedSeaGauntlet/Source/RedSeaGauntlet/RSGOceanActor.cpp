@@ -1,151 +1,166 @@
 #include "RSGOceanActor.h"
+#include "RSGWaveTable.h"
+#include "RSGVesselPawn.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SceneComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 
 ARSGOceanActor::ARSGOceanActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
 	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("OceanMesh"));
-	SetRootComponent(Mesh);
+	Mesh->SetupAttachment(Root);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Mesh->bUseAsyncCooking = true;
 	Mesh->SetCastShadow(false);
-	Mesh->SetBoundsScale(2.f);
-
-	auto AddWave = [this](float Dx, float Dy, float Steep, float Len, float Spd)
-	{
-		FRGWave W;
-		W.Dir = FVector2D(Dx, Dy).GetSafeNormal();
-		W.Steepness = Steep;
-		W.Wavelength = Len;
-		W.Speed = Spd;
-		Waves.Add(W);
-	};
-	AddWave(0.84f, 0.54f, 0.085f, 7200.f, 1.02f);
-	AddWave(0.28f, 0.96f, 0.070f, 4800.f, 1.18f);
-	AddWave(-0.74f, 0.67f, 0.055f, 2900.f, 1.38f);
-	AddWave(0.93f, -0.36f, 0.044f, 1800.f, 1.58f);
-	AddWave(-0.38f, -0.92f, 0.034f, 1200.f, 1.85f);
+	Mesh->SetBoundsScale(1.5f);
+	Coast = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Coast"));
+	Coast->SetupAttachment(Root);
+	Coast->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Coast->SetCastShadow(false);
 }
 
 void ARSGOceanActor::BeginPlay()
 {
 	Super::BeginPlay();
+	SetActorLocation(FVector::ZeroVector);
 	BuildGrid();
-
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RedSeaOcean.M_RedSeaOcean"));
-	if (!Base)
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gfx/Mat/M_Ocean2.M_Ocean2")))
 	{
-		Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Water/Materials/WaterSurface/Water_Material_Ocean.Water_Material_Ocean"));
+		OceanMid = UMaterialInstanceDynamic::Create(Base, this);
+		Mesh->SetMaterial(0, OceanMid);
 	}
-	if (!Base)
+	else
 	{
-		Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial"));
+		UE_LOG(LogTemp, Error, TEXT("RSG-GFX missing M_Ocean2"));
 	}
-	if (Base)
+	if (UStaticMesh* C = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gfx/Mesh/SM_Coast_F.SM_Coast_F")))
 	{
-		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, this);
-		Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.01f, 0.12f, 0.22f));
-		Mid->SetScalarParameterValue(TEXT("Roughness"), 0.08f);
-		Mid->SetScalarParameterValue(TEXT("Metallic"), 0.02f);
-		Mesh->SetMaterial(0, Mid);
+		Coast->SetStaticMesh(C);
 	}
 }
 
 void ARSGOceanActor::BuildGrid()
 {
-	RestPositions.Reset();
-	UVs.Reset();
-	Indices.Reset();
-	Colors.Reset();
-	const int32 Verts = GridRes + 1;
-	const float Half = GridSize * 0.5f;
-	const float Step = GridSize / GridRes;
-	for (int32 Y = 0; Y < Verts; ++Y)
+	// Radial grid centred on the camera: ~0.6 m spacing near the eye, reaching 40 km.
+	const int32 Segs = 256;
+	TArray<float> Radii;
+	Radii.Add(0.f);
+	float R = 40.f;
+	while (R < 4000000.f)
 	{
-		for (int32 X = 0; X < Verts; ++X)
+		Radii.Add(R);
+		R += FMath::Max(45.f, R * 0.028f);
+	}
+	Radii.Add(4000000.f);
+
+	TArray<FVector> V;
+	TArray<FVector> N;
+	TArray<int32> Idx;
+	TArray<FVector2D> UV;
+	TArray<FLinearColor> Col;
+	TArray<FProcMeshTangent> Tan;
+	V.Reserve(Radii.Num() * Segs);
+	for (int32 Ring = 0; Ring < Radii.Num(); ++Ring)
+	{
+		for (int32 S = 0; S < Segs; ++S)
 		{
-			const float Px = -Half + X * Step;
-			const float Py = -Half + Y * Step;
-			RestPositions.Add(FVector(Px, Py, 0.f));
-			UVs.Add(FVector2D(X / float(GridRes) * 40.f, Y / float(GridRes) * 40.f));
-			Colors.Add(FLinearColor(0.02f, 0.18f, 0.28f));
+			const float A = 2.f * PI * S / Segs;
+			V.Add(FVector(FMath::Cos(A) * Radii[Ring], FMath::Sin(A) * Radii[Ring], 0.f));
 		}
 	}
-	for (int32 Y = 0; Y < GridRes; ++Y)
+	N.Init(FVector::UpVector, V.Num());
+	for (int32 Ring = 0; Ring + 1 < Radii.Num(); ++Ring)
 	{
-		for (int32 X = 0; X < GridRes; ++X)
+		for (int32 S = 0; S < Segs; ++S)
 		{
-			const int32 I = Y * Verts + X;
-			Indices.Add(I);
-			Indices.Add(I + Verts);
-			Indices.Add(I + 1);
-			Indices.Add(I + 1);
-			Indices.Add(I + Verts);
-			Indices.Add(I + Verts + 1);
+			const int32 A = Ring * Segs + S;
+			const int32 B = Ring * Segs + (S + 1) % Segs;
+			const int32 C = A + Segs;
+			const int32 D = B + Segs;
+			Idx.Append({ A, B, C, B, D, C });
 		}
 	}
-	Vertices = RestPositions;
-	Normals.Init(FVector::UpVector, Vertices.Num());
-	TArray<FProcMeshTangent> Tangents;
-	Mesh->CreateMeshSection_LinearColor(0, Vertices, Indices, Normals, UVs, Colors, Tangents, false);
+	Mesh->CreateMeshSection_LinearColor(0, V, Idx, N, UV, Col, Tan, false);
 }
 
 float ARSGOceanActor::SampleHeight(float X, float Y, FVector* OutNormal) const
 {
-	float Height = 0.f;
-	float Dx = 0.f;
-	float Dy = 0.f;
-	for (const FRGWave& W : Waves)
+	float H = 0.f, Gx = 0.f, Gy = 0.f;
+	for (const auto& W : RSGWaves)
 	{
-		const float K = 2.f * PI / W.Wavelength;
-		const float C = FMath::Sqrt(981.f / K) * W.Speed;
-		const float A = (W.Steepness / K) * WaveScale;
-		const float Phase = K * (FVector2D::DotProduct(W.Dir, FVector2D(X, Y)) - C * TimeSeconds);
-		Height += A * FMath::Sin(Phase);
-		const float Slope = A * K * FMath::Cos(Phase);
-		Dx += Slope * W.Dir.X;
-		Dy += Slope * W.Dir.Y;
+		const float Ph = (W[0] * X + W[1] * Y) * W[2] - TimeSeconds * W[4] + W[5];
+		float Sn, Cs;
+		FMath::SinCos(&Sn, &Cs, Ph);
+		H += W[3] * Sn;
+		Gx += W[0] * W[3] * W[2] * Cs;
+		Gy += W[1] * W[3] * W[2] * Cs;
 	}
 	if (OutNormal)
 	{
-		*OutNormal = FVector(-Dx, -Dy, 1.f).GetSafeNormal();
+		*OutNormal = FVector(-Gx, -Gy, 1.f).GetSafeNormal();
 	}
-	return Height;
-}
-
-void ARSGOceanActor::Displace()
-{
-	const FVector Origin = GetActorLocation();
-	for (int32 I = 0; I < RestPositions.Num(); ++I)
-	{
-		const float Wx = Origin.X + RestPositions[I].X;
-		const float Wy = Origin.Y + RestPositions[I].Y;
-		FVector N;
-		const float H = SampleHeight(Wx, Wy, &N);
-		Vertices[I] = FVector(RestPositions[I].X, RestPositions[I].Y, H);
-		Normals[I] = N;
-		const float Foam = FMath::Clamp((H - 40.f) / 90.f, 0.f, 1.f);
-		Colors[I] = FLinearColor(0.01f + Foam * 0.55f, 0.10f + Foam * 0.55f, 0.20f + Foam * 0.45f);
-	}
-	TArray<FProcMeshTangent> Tangents;
-	Mesh->UpdateMeshSection_LinearColor(0, Vertices, Normals, UVs, Colors, Tangents);
+	return H * WaveScale;
 }
 
 void ARSGOceanActor::Follow(const FVector& WorldLocation)
 {
-	SetActorLocation(FVector(WorldLocation.X, WorldLocation.Y, 0.f));
+	Mesh->SetWorldLocation(FVector(WorldLocation.X, WorldLocation.Y, 0.0));
+}
+
+void ARSGOceanActor::PushVessels(const FVector& CamLoc)
+{
+	TArray<ARSGVesselPawn*> List;
+	for (TActorIterator<ARSGVesselPawn> It(GetWorld()); It; ++It)
+	{
+		if (IsValid(*It) && !It->IsHidden())
+		{
+			List.Add(*It);
+		}
+	}
+	List.Sort([&CamLoc](const ARSGVesselPawn& L, const ARSGVesselPawn& R)
+	{
+		return FVector::DistSquared2D(L.GetActorLocation(), CamLoc) < FVector::DistSquared2D(R.GetActorLocation(), CamLoc);
+	});
+	for (int32 I = 0; I < MaxVessels; ++I)
+	{
+		FLinearColor A(0, 0, 0, 0), B(0, 0, 0, 0);
+		if (List.IsValidIndex(I))
+		{
+			const ARSGVesselPawn* P = List[I];
+			const FVector Loc = P->GetActorLocation();
+			const float Yaw = FMath::DegreesToRadians(P->GetActorRotation().Yaw);
+			const float Sp = P->bDead ? 0.f : FMath::Clamp(FMath::Abs(P->Speed) / 1400.f, 0.f, 1.f);
+			A = FLinearColor(Loc.X, Loc.Y, FMath::Cos(Yaw), FMath::Sin(Yaw));
+			B = FLinearColor(P->HullHalfLength, P->HullHalfWidth, Sp, P->bOpenHull ? 1.f : 0.f);
+		}
+		OceanMid->SetVectorParameterValue(FName(*FString::Printf(TEXT("A%d"), I)), A);
+		OceanMid->SetVectorParameterValue(FName(*FString::Printf(TEXT("B%d"), I)), B);
+	}
 }
 
 void ARSGOceanActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TimeSeconds += DeltaSeconds;
-	if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0))
+	FVector CamLoc = FVector::ZeroVector;
+	if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
 	{
-		Follow(Pawn->GetActorLocation());
+		CamLoc = Cam->GetCameraLocation();
 	}
-	Displace();
+	Follow(CamLoc);
+	if (OceanMid)
+	{
+		OceanMid->SetScalarParameterValue(TEXT("T"), TimeSeconds);
+		PushVessels(CamLoc);
+	}
 }

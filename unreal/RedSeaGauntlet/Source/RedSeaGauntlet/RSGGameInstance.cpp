@@ -29,6 +29,10 @@ void URSGGameInstance::StartCareer(ERSGRole Role)
 
 bool URSGGameInstance::SaveCareer(int32 Slot)
 {
+	if (bScreenshotRun)
+	{
+		return true;
+	}
 	URSGSaveGame* Save = Cast<URSGSaveGame>(UGameplayStatics::CreateSaveGameObject(URSGSaveGame::StaticClass()));
 	if (!Save)
 	{

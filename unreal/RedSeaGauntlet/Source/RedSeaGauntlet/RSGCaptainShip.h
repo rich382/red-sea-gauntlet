@@ -21,6 +21,9 @@ public:
 	void StopFire();
 	void FireWaterCannon();
 	void FireFlares();
+	virtual void TickVesselFx(float DeltaSeconds) override;
+	virtual void OnVesselDestroyed() override;
+	void FireShotFx(const FVector& Target, bool bForceHit = false);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> TurretMesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> WaterCannonMesh;

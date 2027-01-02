@@ -15,6 +15,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "WaterBodyOceanActor.h"
 #include "WaterZoneActor.h"
+#include "RSGFx.h"
+#include "RSGWaveTable.h"
 
 static bool HasActorOfClass(UWorld* World, UClass* Class)
 {
@@ -57,16 +59,19 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 	}
 	if (Sun)
 	{
-		Sun->SetActorRotation(FRotator(-46.f, 38.f, 0.f));
+		const FVector ToSun(RSGSunDir[0], RSGSunDir[1], RSGSunDir[2]);
+		if (Sun->GetRootComponent()) Sun->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+		Sun->SetActorRotation((-ToSun).Rotation());
 		if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
 			Light->SetMobility(EComponentMobility::Movable);
 			Light->SetIntensity(10.f);
-			Light->SetLightColor(FLinearColor(1.f, 0.96f, 0.88f));
+			Light->SetLightSourceAngle(0.8f);
+			Light->SetLightColor(FLinearColor(1.f, 0.97f, 0.93f));
 			Light->SetAtmosphereSunLight(true);
 			Light->SetCastShadows(true);
 			Light->SetUseTemperature(true);
-			Light->SetTemperature(5600.f);
+			Light->SetTemperature(5800.f);
 			Light->SetDynamicShadowDistanceMovableLight(80000.f);
 		}
 	}
@@ -88,24 +93,29 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 			if (USkyLightComponent* Comp = Sky->GetLightComponent())
 			{
 				Comp->SetMobility(EComponentMobility::Movable);
-				Comp->SetIntensity(1.15f);
+				Comp->SetIntensity(1.6f);
 				Comp->SetRealTimeCaptureEnabled(true);
 				Comp->RecaptureSky();
 			}
 		}
 	}
 
-	if (!HasActorOfClass(World, AExponentialHeightFog::StaticClass()))
 	{
-		if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
+		TArray<AActor*> Found;
+		UGameplayStatics::GetAllActorsOfClass(World, AExponentialHeightFog::StaticClass(), Found);
+		AExponentialHeightFog* Fog = Found.Num() > 0 ? Cast<AExponentialHeightFog>(Found[0])
+			: World->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (Fog)
 		{
 			if (UExponentialHeightFogComponent* Comp = Fog->GetComponent())
 			{
-				Comp->SetFogDensity(0.012f);
-				Comp->SetFogHeightFalloff(0.12f);
-				Comp->SetFogInscatteringColor(FLinearColor(0.35f, 0.55f, 0.72f));
-				Comp->SetVolumetricFog(true);
-				Comp->SetVolumetricFogExtinctionScale(0.6f);
+				Comp->SetFogDensity(0.006f);
+				Comp->SetFogHeightFalloff(0.08f);
+				Comp->SetStartDistance(15000.f);
+				Comp->SetFogMaxOpacity(0.85f);
+				// Sky atmosphere supplies the fog colour; keep a faint warm dust tint.
+				Comp->SetFogInscatteringColor(FLinearColor(0.10f, 0.08f, 0.06f));
+				Comp->SetVolumetricFog(false);
 			}
 		}
 	}
@@ -129,59 +139,43 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 			PP->Settings.bOverride_AutoExposureMethod = true;
 			PP->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 			PP->Settings.bOverride_AutoExposureBias = true;
-			PP->Settings.AutoExposureBias = 0.35f;
+			PP->Settings.AutoExposureBias = 0.2f;
 			PP->Settings.bOverride_AutoExposureMinBrightness = true;
-			PP->Settings.AutoExposureMinBrightness = -2.f;
+			PP->Settings.AutoExposureMinBrightness = -1.f;
 			PP->Settings.bOverride_AutoExposureMaxBrightness = true;
-			PP->Settings.AutoExposureMaxBrightness = 16.f;
+			PP->Settings.AutoExposureMaxBrightness = 12.f;
 			PP->Settings.bOverride_AutoExposureSpeedUp = true;
-			PP->Settings.AutoExposureSpeedUp = 8.f;
+			PP->Settings.AutoExposureSpeedUp = 2.5f;
 			PP->Settings.bOverride_AutoExposureSpeedDown = true;
-			PP->Settings.AutoExposureSpeedDown = 8.f;
+			PP->Settings.AutoExposureSpeedDown = 1.5f;
 			PP->Settings.bOverride_BloomIntensity = true;
-			PP->Settings.BloomIntensity = 0.28f;
+			PP->Settings.BloomIntensity = 0.45f;
 			PP->Settings.bOverride_BloomThreshold = true;
-			PP->Settings.BloomThreshold = 1.1f;
+			PP->Settings.BloomThreshold = -1.f;
 			PP->Settings.bOverride_MotionBlurAmount = true;
 			PP->Settings.MotionBlurAmount = 0.f;
 			PP->Settings.bOverride_VignetteIntensity = true;
 			PP->Settings.VignetteIntensity = 0.22f;
 			PP->Settings.bOverride_ColorSaturation = true;
-			PP->Settings.ColorSaturation = FVector4(1.05f, 1.08f, 1.12f, 1.f);
+			PP->Settings.ColorSaturation = FVector4(1.f, 1.f, 1.f, 1.04f);
 			PP->Settings.bOverride_ColorContrast = true;
-			PP->Settings.ColorContrast = FVector4(1.06f, 1.06f, 1.08f, 1.f);
+			PP->Settings.ColorContrast = FVector4(1.f, 1.f, 1.f, 1.08f);
 			PP->Settings.bOverride_WhiteTemp = true;
-			PP->Settings.WhiteTemp = 6200.f;
+			PP->Settings.WhiteTemp = 6500.f;
 			PP->Settings.bOverride_FilmSlope = true;
 			PP->Settings.FilmSlope = 0.88f;
 			PP->Settings.bOverride_FilmToe = true;
 			PP->Settings.FilmToe = 0.52f;
 			PP->Settings.bOverride_FilmShoulder = true;
 			PP->Settings.FilmShoulder = 0.26f;
+			PP->Settings.bOverride_LocalExposureHighlightContrastScale = true;
+			PP->Settings.LocalExposureHighlightContrastScale = 0.8f;
+			PP->Settings.bOverride_LocalExposureShadowContrastScale = true;
+			PP->Settings.LocalExposureShadowContrastScale = 0.75f;
 		}
 	}
 
-	AWaterZone* Zone = nullptr;
-	{
-		TArray<AActor*> Found;
-		UGameplayStatics::GetAllActorsOfClass(World, AWaterZone::StaticClass(), Found);
-		if (Found.Num() > 0)
-		{
-			Zone = Cast<AWaterZone>(Found[0]);
-		}
-		else
-		{
-			Zone = World->SpawnActor<AWaterZone>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-		}
-		if (Zone)
-		{
-			Zone->SetZoneExtent(FVector2D(1200000.f, 1200000.f));
-		}
-	}
-	if (!HasActorOfClass(World, AWaterBodyOcean::StaticClass()))
-	{
-		World->SpawnActor<AWaterBodyOcean>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator, Params);
-	}
+	ARSGFx::Get(World);
 	{
 		TArray<AActor*> WaterBodies;
 		UGameplayStatics::GetAllActorsOfClass(World, AWaterBodyOcean::StaticClass(), WaterBodies);

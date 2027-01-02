@@ -7,19 +7,27 @@
 #include "Engine/Engine.h"
 #include "CanvasItem.h"
 
+static void RSGRect(UCanvas* C, float X, float Y, float W, float H, const FLinearColor& Col)
+{
+	FCanvasTileItem Tile(FVector2D(X, Y), FVector2D(W, H), Col);
+	Tile.BlendMode = SE_BLEND_Translucent;
+	C->DrawItem(Tile);
+}
+
 void ARSGHUD::DrawPanel(float X, float Y, float W, float H)
 {
-	FCanvasTileItem Tile(FVector2D(X, Y), FVector2D(W, H), FLinearColor(0.02f, 0.05f, 0.09f, 0.72f));
-	Tile.BlendMode = SE_BLEND_Translucent;
-	Canvas->DrawItem(Tile);
+	RSGRect(Canvas, X, Y, W, H, FLinearColor(0.01f, 0.015f, 0.02f, 0.5f));
+	RSGRect(Canvas, X, Y, W, 2.f, FLinearColor(0.95f, 0.7f, 0.35f, 0.85f));
+	RSGRect(Canvas, X, Y + H - 1.f, W, 1.f, FLinearColor(1.f, 1.f, 1.f, 0.12f));
 }
 
 void ARSGHUD::DrawBar(float X, float Y, float W, float H, float Pct, const FLinearColor& Fill)
 {
-	DrawPanel(X, Y, W, H);
-	FCanvasTileItem Tile(FVector2D(X + 2.f, Y + 2.f), FVector2D((W - 4.f) * FMath::Clamp(Pct, 0.f, 1.f), H - 4.f), Fill);
-	Tile.BlendMode = SE_BLEND_Translucent;
-	Canvas->DrawItem(Tile);
+	const float P = FMath::Clamp(Pct, 0.f, 1.f);
+	const float Bh = FMath::Min(H, 8.f), By = Y + (H - Bh) * 0.5f;
+	RSGRect(Canvas, X, By, W, Bh, FLinearColor(1.f, 1.f, 1.f, 0.12f));
+	RSGRect(Canvas, X, By, W * P, Bh, Fill);
+	for (int32 I = 1; I < 10; ++I) RSGRect(Canvas, X + W * I / 10.f, By, 1.f, Bh, FLinearColor(0, 0, 0, 0.5f));
 }
 
 void ARSGHUD::DrawHUD()
@@ -43,6 +51,7 @@ void ARSGHUD::DrawHUD()
 
 	auto Text = [&](const FString& S, float X, float Y, const FLinearColor& C, UFont* F)
 	{
+		DrawText(S, FLinearColor(0, 0, 0, 0.6f), X + 1.f, Y + 1.f, F, 1.15f, false);
 		DrawText(S, C, X, Y, F, 1.15f, false);
 	};
 
@@ -91,7 +100,7 @@ void ARSGHUD::DrawHUD()
 		ARSGCaptainShip* Ship = GM->PlayerShip;
 		DrawPanel(24.f, 24.f, 320.f, 92.f);
 		Text(TEXT("HULL"), 36.f, 32.f, FLinearColor::White, Small);
-		DrawBar(36.f, 54.f, 220.f, 16.f, Ship->Health / FMath::Max(1.f, Ship->MaxHealth), FLinearColor(0.2f, 0.85f, 0.4f));
+		DrawBar(36.f, 54.f, 220.f, 16.f, Ship->Health / FMath::Max(1.f, Ship->MaxHealth), FLinearColor(0.35f, 0.8f, 0.6f));
 		Text(FString::Printf(TEXT("%.0f / %.0f    %.0f kn"), Ship->Health, Ship->MaxHealth, FMath::Abs(Ship->Speed) / 51.4f), 36.f, 76.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
 
 		DrawPanel(W * 0.5f - 210.f, 24.f, 420.f, 78.f);
@@ -107,7 +116,7 @@ void ARSGHUD::DrawHUD()
 		ARSGPirateSkiff* Skiff = GM->PlayerSkiff;
 		DrawPanel(24.f, 24.f, 340.f, 110.f);
 		Text(TEXT("SKIFF HULL"), 36.f, 32.f, FLinearColor::White, Small);
-		DrawBar(36.f, 54.f, 220.f, 16.f, Skiff->Health / FMath::Max(1.f, Skiff->MaxHealth), FLinearColor(0.2f, 0.85f, 0.4f));
+		DrawBar(36.f, 54.f, 220.f, 16.f, Skiff->Health / FMath::Max(1.f, Skiff->MaxHealth), FLinearColor(0.35f, 0.8f, 0.6f));
 		if (GM->TargetShip)
 		{
 			Text(TEXT("TARGET SHIP"), 36.f, 76.f, FLinearColor::White, Small);

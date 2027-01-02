@@ -5,19 +5,27 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "DrawDebugHelpers.h"
+#include "RSGFx.h"
 #include "Engine/World.h"
 
 ARSGCaptainShip::ARSGCaptainShip()
 {
-	Collision->SetBoxExtent(FVector(2400.f, 680.f, 780.f));
-	CameraBoom->TargetArmLength = 5200.f;
+	Collision->SetBoxExtent(FVector(3000.f, 500.f, 600.f));
+	HullHalfLength = 3250.f;
+	HullHalfWidth = 520.f;
+	WaveResponse = 0.35f;
+	WaveDamping = 1.2f;
+	CameraBoom->TargetArmLength = 6200.f;
+	CameraBoom->SetRelativeLocation(FVector(600.f, 0.f, 1500.f));
 	TurretMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TurretMesh"));
 	TurretMesh->SetupAttachment(Collision);
-	TurretMesh->SetRelativeLocation(FVector(1800.f, 0.f, 620.f));
+	TurretMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TurretMesh->SetRelativeLocation(FVector(50.f, 250.f, 395.f));
 	WaterCannonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WaterCannonMesh"));
 	WaterCannonMesh->SetupAttachment(Collision);
-	WaterCannonMesh->SetRelativeLocation(FVector(400.f, 520.f, 540.f));
+	WaterCannonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WaterCannonMesh->SetRelativeLocation(FVector(1880.f, -280.f, 262.f));
+	WaterCannonMesh->SetRelativeScale3D(FVector(1.4f));
 	MaxSpeed = 1400.f;
 	TurnRate = 28.f;
 }
@@ -25,36 +33,86 @@ ARSGCaptainShip::ARSGCaptainShip()
 void ARSGCaptainShip::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UStaticMesh* Ship = LoadHeroMesh(TEXT("/Game/Meshes/SM_CargoShip.SM_CargoShip")))
+	if (UStaticMesh* Ship = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Ship2_F.SM_Ship2_F")))
 	{
 		HullMesh->SetStaticMesh(Ship);
-		HullMesh->SetRelativeScale3D(FVector(1.f));
-		HullMesh->SetRelativeLocation(FVector(0.f, 0.f, -200.f));
-		AlignHeroMesh(HullMesh);
-		ApplyHeroMaterials(HullMesh);
 	}
 	else
 	{
+		UE_LOG(LogTemp, Error, TEXT("RSG-GFX missing SM_Ship2_F"));
 		TintFallback(FLinearColor(0.12f, 0.22f, 0.38f));
 		HullMesh->SetRelativeScale3D(FVector(44.f, 12.f, 10.f));
 	}
-
-	if (UStaticMesh* Turret = LoadHeroMesh(TEXT("/Game/Meshes/SM_Turret50.SM_Turret50")))
+	if (UStaticMesh* Turret = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Gun2_F.SM_Gun2_F")))
 	{
 		TurretMesh->SetStaticMesh(Turret);
-		ApplyHeroMaterials(TurretMesh);
+		TurretMesh->SetRelativeScale3D(FVector(1.3f));
 	}
-	else if (UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
-	{
-		TurretMesh->SetStaticMesh(Cyl);
-		TurretMesh->SetRelativeScale3D(FVector(0.8f, 0.8f, 1.4f));
-	}
-
-	if (UStaticMesh* Cannon = LoadHeroMesh(TEXT("/Game/Meshes/SM_WaterCannon.SM_WaterCannon")))
+	if (UStaticMesh* Cannon = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Cannon2_F.SM_Cannon2_F")))
 	{
 		WaterCannonMesh->SetStaticMesh(Cannon);
-		ApplyHeroMaterials(WaterCannonMesh);
 	}
+}
+
+void ARSGCaptainShip::TickVesselFx(float DeltaSeconds)
+{
+	FxClock += DeltaSeconds;
+	const float Hurt = 1.f - Health / FMath::Max(1.f, MaxHealth);
+	const float Interval = Hurt > 0.4f ? 0.12f : 0.3f;
+	if (FxClock < Interval) return;
+	FxClock = 0.f;
+	ARSGFx* Fx = ARSGFx::Get(GetWorld());
+	if (!Fx) return;
+	Fx->Smoke(HullPoint(FVector(-2640.f, 0.f, 1880.f)), 0.9f, 0.35f);
+	if (Hurt > 0.4f || bDead)
+	{
+		Fx->Smoke(HullPoint(FVector(-600.f, 150.f, 450.f)), 1.6f, Hurt > 0.7f || bDead ? 1.f : 0.7f);
+	}
+	if (bDead)
+	{
+		Fx->Smoke(HullPoint(FVector(1200.f, -200.f, 450.f)), 1.8f, 1.f);
+	}
+	else if (Speed > 400.f)
+	{
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			const FVector Out = GetActorRightVector() * (Side * 350.f) + GetActorForwardVector() * Speed * 0.8f + FVector(0, 0, 260);
+			Fx->Spray(HullPoint(FVector(2700.f, Side * 260.f, 40.f)), Out, 1.8f);
+		}
+	}
+}
+
+void ARSGCaptainShip::OnVesselDestroyed()
+{
+	if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
+	{
+		Fx->Explosion(HullPoint(FVector(-600.f, 150.f, 600.f)), 2.2f);
+		Fx->Explosion(HullPoint(FVector(1200.f, -200.f, 600.f)), 1.6f);
+	}
+}
+
+void ARSGCaptainShip::FireShotFx(const FVector& Target, bool bForceHit)
+{
+	const FVector Start = TurretMesh->GetComponentLocation();
+	FVector Dir = (Target - Start).GetSafeNormal();
+	if (Dir.IsNearlyZero()) return;
+	TurretMesh->SetWorldRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+	const FVector Muzzle = TurretMesh->GetComponentTransform().TransformPosition(FVector(165.f, 0.f, 79.f));
+	ARSGFx* Fx = ARSGFx::Get(GetWorld());
+	if (!Fx) return;
+	Dir = (Target - Muzzle).GetSafeNormal();
+	FVector End = Target;
+	if (!bForceHit)
+	{
+		End = Muzzle + Dir * 18000.f;
+		if (Dir.Z < -0.001f)
+		{
+			const float T = (float)(-Muzzle.Z / Dir.Z);
+			if (T < 18000.f) End = Muzzle + Dir * T;
+		}
+	}
+	End += FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
+	Fx->Tracer(Muzzle, End, bForceHit, 1.3f);
 }
 
 void ARSGCaptainShip::ConfigureFromCareer(const FRGCareer& Career)
@@ -80,6 +138,9 @@ void ARSGCaptainShip::FireWaterCannon()
 	TArray<AActor*> Skiffs;
 	UGameplayStatics::GetAllActorsOfClass(this, ARSGPirateSkiff::StaticClass(), Skiffs);
 	const FVector Origin = GetActorLocation() + FVector(0.f, 0.f, 400.f);
+	ARSGFx* Fx = ARSGFx::Get(GetWorld());
+	const FVector Nozzle = WaterCannonMesh->GetComponentLocation() + FVector(0, 0, 150);
+	int32 JetsFired = 0;
 	for (AActor* Actor : Skiffs)
 	{
 		ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Actor);
@@ -90,11 +151,21 @@ void ARSGCaptainShip::FireWaterCannon()
 		const FVector To = Skiff->GetActorLocation() - Origin;
 		if (To.Size() <= Stats.WaterRange)
 		{
+			if (Fx && JetsFired < 3)
+			{
+				if (JetsFired == 0) WaterCannonMesh->SetWorldRotation(FRotator(0.f, (Skiff->GetActorLocation() - Nozzle).Rotation().Yaw, 0.f));
+				Fx->WaterJet(Nozzle, Skiff->GetActorLocation());
+				++JetsFired;
+			}
 			Skiff->ApplyKnockback(To.GetSafeNormal() * Stats.WaterForce);
 			Skiff->ApplyDamage(8.f);
 		}
 	}
-	DrawDebugSphere(GetWorld(), Origin + GetActorForwardVector() * 1800.f, 400.f, 12, FColor::Cyan, false, 0.35f);
+	if (Fx && JetsFired == 0)
+	{
+		WaterCannonMesh->SetWorldRotation(FRotator(0.f, GetActorRotation().Yaw - 60.f, 0.f));
+		Fx->WaterJet(Nozzle, HullPoint(FVector(3500.f, -3500.f, 0.f)));
+	}
 }
 
 void ARSGCaptainShip::FireFlares()
@@ -117,7 +188,7 @@ void ARSGCaptainShip::FireFlares()
 			}
 		}
 	}
-	DrawDebugSphere(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 800.f), 280.f, 10, FColor::Orange, false, 0.8f);
+	if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->Flares(HullPoint(FVector(-1800.f, 0.f, 1500.f)));
 }
 
 void ARSGCaptainShip::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -140,7 +211,7 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 	const FVector ToAim = (AimPoint - TurretMesh->GetComponentLocation()).GetSafeNormal();
 	if (!ToAim.IsNearlyZero())
 	{
-		TurretMesh->SetWorldRotation(ToAim.Rotation());
+		TurretMesh->SetWorldRotation(FRotator(0.f, ToAim.Rotation().Yaw, 0.f));
 	}
 
 	if (bFiring && FireCooldown <= 0.f && bPlayerControlledVessel)
@@ -151,11 +222,7 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(RSGTurret), true, this);
 		GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, Params);
-		const URSGGameInstance* ShotGI = Cast<URSGGameInstance>(GetGameInstance());
-		if (!ShotGI || !ShotGI->bScreenshotRun)
-		{
-			DrawDebugLine(GetWorld(), Start, Hit.bBlockingHit ? Hit.ImpactPoint : End, FColor(255, 210, 80), false, 0.06f, 0, 6.f);
-		}
+		FireShotFx(Hit.bBlockingHit ? FVector(Hit.ImpactPoint) : AimPoint, Hit.bBlockingHit);
 		if (ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Hit.GetActor()))
 		{
 			Skiff->ApplyDamage(Stats.TurretDamage);

@@ -9,6 +9,7 @@ class ARSGOceanActor;
 class ARSGCaptainShip;
 class ARSGPirateSkiff;
 class URSGGameInstance;
+class ACameraActor;
 
 UCLASS()
 class REDSEAGAUNTLET_API ARSGGameMode : public AGameModeBase
@@ -48,6 +49,11 @@ private:
 	void TickScreenshot(float Dt);
 	void ClearMissionActors();
 
+	void StageShot(int32 Index);
+	void UpdateShotCamera();
+	UPROPERTY() TObjectPtr<ACameraActor> ShotCam;
+	bool bShotTaken = false;
+	float ShotFxClock = 0.f;
 	float ScreenshotTimer = 0.f;
 	int32 ScreenshotStep = 0;
 	bool bShowcaseSpawned = false;

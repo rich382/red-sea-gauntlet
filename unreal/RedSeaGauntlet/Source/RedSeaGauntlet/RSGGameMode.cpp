@@ -13,6 +13,8 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/FileManager.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "RSGFx.h"
 #include "GameFramework/PlayerController.h"
 
 ARSGGameMode::ARSGGameMode()
@@ -37,9 +39,6 @@ void ARSGGameMode::BeginPlay()
 	{
 		if (Inst->bScreenshotRun)
 		{
-			Inst->StartCareer(ERSGRole::Captain);
-			StartMission();
-			SpawnWave(3);
 			ScreenshotStep = 0;
 			ScreenshotTimer = 0.f;
 		}
@@ -287,128 +286,141 @@ void ARSGGameMode::TogglePause()
 	}
 }
 
-void ARSGGameMode::CaptureShowcaseShot(int32 Index)
+namespace
+{
+	const TCHAR* ShotNames[4] = { TEXT("01-captain-bridge-deck"), TEXT("02-pirate-skiff-attack"), TEXT("03-hero-cargo-ocean"), TEXT("04-combat") };
+}
+
+void ARSGGameMode::StageShot(int32 Index)
 {
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
-	if (!PC)
+	if (!PC || !GI()) return;
+	GI()->StartCareer(Index == 1 ? ERSGRole::Pirate : ERSGRole::Captain);
+	StartMission();
+	CalloutTime = 0.f;
+	if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->ClearAll();
+
+	ARSGCaptainShip* Ship = PlayerShip ? PlayerShip.Get() : TargetShip.Get();
+	if (!Ship) return;
+	Ship->SetActorLocationAndRotation(FVector(0, 0, 0), FRotator::ZeroRotator);
+	Ship->Throttle = 0.7f;
+	Ship->Speed = Ship->MaxSpeed * 0.7f;
+	Ship->AimPoint = FVector(20000, 8000, 0);
+
+	auto Place = [Ship](ARSGPirateSkiff* K, const FVector& Off, float Yaw)
 	{
-		return;
+		if (!K) return;
+		K->SetActorLocationAndRotation(Ship->GetActorLocation() + Off, FRotator(0, Yaw, 0));
+		K->MaxSpeed = Ship->MaxSpeed * 0.875f;
+		K->Throttle = 0.8f;
+		K->Speed = Ship->Speed;
+	};
+	if (Index == 1) Place(PlayerSkiff, FVector(-1500, 2600, 0), -12.f);
+	if (Index == 3)
+	{
+		SpawnWave(3);
+		CalloutTime = 0.f;
+		const FVector Offs[3] = { FVector(2500, 3200, 0), FVector(4200, 4200, 0), FVector(600, 4600, 0) };
+		for (int32 I = 0; I < EnemySkiffs.Num() && I < 3; ++I) Place(EnemySkiffs[I], Offs[I], -8.f + I * 4.f);
 	}
 
-	FVector ShipLoc(0.f, 0.f, 80.f);
-	if (PlayerShip)
+	if (!ShotCam)
 	{
-		ShipLoc = PlayerShip->GetActorLocation();
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ShotCam = GetWorld()->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (ShotCam) ShotCam->GetCameraComponent()->SetConstraintAspectRatio(false);
 	}
-	else if (TargetShip)
+	if (ShotCam)
 	{
-		ShipLoc = TargetShip->GetActorLocation();
+		ShotCam->GetCameraComponent()->SetFieldOfView(Index == 0 ? 75.f : 65.f);
+		UpdateShotCamera();
+		PC->SetViewTarget(ShotCam);
 	}
+}
 
-	FVector SkiffLoc = ShipLoc + FVector(-2200.f, 900.f, 40.f);
-	if (PlayerSkiff)
+void ARSGGameMode::UpdateShotCamera()
+{
+	ARSGCaptainShip* Ship = PlayerShip ? PlayerShip.Get() : TargetShip.Get();
+	if (!Ship || !ShotCam) return;
+	FVector S = Ship->GetActorLocation();
+	S.Z = 0;
+	FVector CamLoc, LookAt;
+	switch (ScreenshotStep)
 	{
-		SkiffLoc = PlayerSkiff->GetActorLocation();
-	}
-	else if (EnemySkiffs.Num() > 0 && EnemySkiffs[0])
+	case 0: CamLoc = S + FVector(-1300, 350, 1750); LookAt = S + FVector(3000, 0, 200); break;
+	case 1:
 	{
-		SkiffLoc = EnemySkiffs[0]->GetActorLocation();
+		const FVector K = PlayerSkiff ? FVector(PlayerSkiff->GetActorLocation().X, PlayerSkiff->GetActorLocation().Y, 0) : S;
+		CamLoc = K + FVector(-1100, 650, 330); LookAt = FMath::Lerp(K, S, 0.35f) + FVector(600, 0, 250); break;
 	}
+	case 2: CamLoc = S + FVector(5200, 4300, 1100); LookAt = S + FVector(-200, 0, 650); break;
+	default: CamLoc = S + FVector(-3800, 6200, 1500); LookAt = S + FVector(2200, 2200, 200); break;
+	}
+	ShotCam->SetActorLocationAndRotation(CamLoc, (LookAt - CamLoc).Rotation());
+}
 
-	FVector CamLoc;
-	FVector LookAt;
-	FString Name;
-	if (Index == 0)
-	{
-		CamLoc = ShipLoc + FVector(-1680.f, 160.f, 1420.f);
-		LookAt = ShipLoc + FVector(2600.f, 40.f, 380.f);
-		Name = TEXT("01-captain-bridge-deck");
-	}
-	else if (Index == 1)
-	{
-		if (PlayerSkiff && TargetShip)
-		{
-			PlayerSkiff->SetActorLocation(TargetShip->GetActorLocation() + FVector(-1600.f, 1100.f, 40.f));
-			PlayerSkiff->SetActorRotation((TargetShip->GetActorLocation() - PlayerSkiff->GetActorLocation()).Rotation());
-			SkiffLoc = PlayerSkiff->GetActorLocation();
-			ShipLoc = TargetShip->GetActorLocation();
-		}
-		CamLoc = SkiffLoc + FVector(-620.f, 480.f, 180.f);
-		LookAt = (SkiffLoc * 0.35f) + (ShipLoc * 0.65f) + FVector(0.f, 0.f, 220.f);
-		Name = TEXT("02-pirate-skiff-attack");
-	}
-	else
-	{
-		CamLoc = ShipLoc + FVector(-2800.f, -2400.f, 980.f);
-		LookAt = ShipLoc + FVector(200.f, 0.f, 320.f);
-		Name = TEXT("03-hero-cargo-ocean");
-	}
-
-	const FRotator CamRot = (LookAt - CamLoc).Rotation();
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(CamLoc, CamRot, Params);
-	if (Cam)
-	{
-		PC->SetViewTarget(Cam);
-		PC->SetControlRotation(CamRot);
-	}
-
+void ARSGGameMode::CaptureShowcaseShot(int32 Index)
+{
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Screenshots"));
 	IFileManager::Get().MakeDirectory(*Dir, true);
-	const FString File = Dir / Name + TEXT(".png");
-	FScreenshotRequest::RequestScreenshot(File, true, false);
-	UE_LOG(LogTemp, Display, TEXT("RSGShot %s cam=%s look=%s"), *Name, *CamLoc.ToString(), *LookAt.ToString());
+	const FString File = Dir / ShotNames[Index] + TEXT(".png");
+	FScreenshotRequest::RequestScreenshot(File, Index == 0 || Index == 1, false);
+	UE_LOG(LogTemp, Display, TEXT("RSGShot %s"), ShotNames[Index]);
 }
 
 void ARSGGameMode::TickScreenshot(float Dt)
 {
-	ScreenshotTimer += Dt;
-	if (ScreenshotStep == 0 && ScreenshotTimer > 8.0f)
+	if (ScreenshotStep > 3)
 	{
-		if (GI() && GI()->Career.Role == ERSGRole::Captain && PlayerShip)
+		ScreenshotTimer += Dt;
+		if (ScreenshotTimer > 2.f) FPlatformMisc::RequestExit(false);
+		return;
+	}
+	if (ScreenshotTimer == 0.f && !bShotTaken)
+	{
+		StageShot(ScreenshotStep);
+		ShotFxClock = 0.f;
+	}
+	ScreenshotTimer += FMath::Max(Dt, 0.0001f);
+	const float Settle = ScreenshotStep == 0 ? 14.f : 6.f;
+
+	// keep staged skiffs cruising alongside
+	for (ARSGPirateSkiff* K : EnemySkiffs) if (K) { K->Throttle = 0.8f; K->Steer = 0.f; }
+	if (PlayerSkiff) { PlayerSkiff->Throttle = 0.8f; PlayerSkiff->Steer = 0.f; }
+	UpdateShotCamera();
+
+	ARSGFx* Fx = ARSGFx::Get(GetWorld());
+	const float Left = Settle - ScreenshotTimer;
+	if (Fx && !bShotTaken && Left < 2.5f)
+	{
+		ShotFxClock -= Dt;
+		if (ShotFxClock <= 0.f)
 		{
-			PlayerShip->bFiring = true;
+			ShotFxClock = 0.09f;
+			if (ScreenshotStep == 1 && PlayerSkiff) PlayerSkiff->FireAtShipFx();
+			if (ScreenshotStep == 3 && PlayerShip && EnemySkiffs.Num() >= 3)
+			{
+				PlayerShip->AimPoint = EnemySkiffs[0]->GetActorLocation();
+				PlayerShip->FireShotFx(EnemySkiffs[0]->GetActorLocation() + FVector(0, 0, 60), FMath::FRand() < 0.5f);
+				EnemySkiffs[FMath::RandRange(0, 1)]->FireAtShipFx();
+				if (!EnemySkiffs[2]->bDead && Left < 0.45f) EnemySkiffs[2]->ApplyDamage(100000.f);
+				if (Left < 2.4f && Left > 2.2f && PlayerShip->FlaresLeft > 0 && PlayerShip->FlareCooldown <= 0.f) PlayerShip->FireFlares();
+			}
 		}
-		CaptureShowcaseShot(0);
-		ScreenshotStep = 1;
+	}
+
+	if (!bShotTaken && ScreenshotTimer >= Settle)
+	{
+		CaptureShowcaseShot(ScreenshotStep);
+		bShotTaken = true;
 		ScreenshotTimer = 0.f;
 	}
-	else if (ScreenshotStep == 1 && ScreenshotTimer > 1.8f)
+	else if (bShotTaken && ScreenshotTimer > 1.5f)
 	{
-		if (GI())
-		{
-			GI()->StartCareer(ERSGRole::Pirate);
-			StartMission();
-		}
-		ScreenshotStep = 2;
+		++ScreenshotStep;
+		bShotTaken = false;
 		ScreenshotTimer = 0.f;
-	}
-	else if (ScreenshotStep == 2 && ScreenshotTimer > 1.2f)
-	{
-		CaptureShowcaseShot(1);
-		ScreenshotStep = 3;
-		ScreenshotTimer = 0.f;
-	}
-	else if (ScreenshotStep == 3 && ScreenshotTimer > 1.8f)
-	{
-		if (GI())
-		{
-			GI()->StartCareer(ERSGRole::Captain);
-			StartMission();
-		}
-		ScreenshotStep = 4;
-		ScreenshotTimer = 0.f;
-	}
-	else if (ScreenshotStep == 4 && ScreenshotTimer > 1.2f)
-	{
-		CaptureShowcaseShot(2);
-		ScreenshotStep = 5;
-		ScreenshotTimer = 0.f;
-	}
-	else if (ScreenshotStep == 5 && ScreenshotTimer > 2.2f)
-	{
-		FPlatformMisc::RequestExit(false);
 	}
 }
 
