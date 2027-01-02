@@ -72,6 +72,18 @@ Or open `RedSeaGauntlet.uproject` in the UE 5.8 editor and press Play.
 
 Captain mode: defend the cargo ship to port through distance-paced skiff waves. Pirate mode: close the skiff on the merchant and fill the capture meter.
 
+## Boarding and deck combat
+
+From the second wave of each Captain voyage, one tough boarding skiff (yellow marker) tries to latch onto the hull. Sink it, or knock it loose with the water cannon or flares. If the boarding threat reaches 100%, the fight moves to the deck in first person, once per voyage. Clear every boarder and keep your four crew alive. Each crew member saved adds a bonus when the voyage ends. Losing on deck fails the mission.
+
+Security Team upgrades put guards beside you, razor wire cuts the number of boarders, and the Captain's Combat Kit improves your armor and weapons. Press **G** in the armory for a practice drill.
+
+- **WASD** move · **Shift** sprint · **Ctrl / C** crouch · **Space** jump
+- **LMB** fire · **RMB** aim · **R** reload · **1 / 2 / 3**, **Q** or wheel switch weapon
+- Hold **E** to revive downed crew · **[ / ]** mouse sensitivity · **P** pause (**Backspace** while paused to give up)
+
+Rebuild only the deck assets and run the automated deck test with `.\Scripts\DeployGfx.ps1 -Deck`. Results are in `Saved/GfxBuild/deck.log`.
+
 Saves live in Unreal save slots (`RSG_Auto`, `RSG_Slot1`).
 
 ## Play in a browser via Pixel Streaming
