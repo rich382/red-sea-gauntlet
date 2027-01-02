@@ -1,6 +1,8 @@
 node_modules/
 dist/
 screenshots/
+!unreal/RedSeaGauntlet/Screenshots/
+!unreal/RedSeaGauntlet/Screenshots/**
 .DS_Store
 blender/__pycache__/
 blender/textures/
