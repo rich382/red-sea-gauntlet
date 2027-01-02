@@ -50,6 +50,14 @@ const CLOUD_FRAG = /* glsl */ `
     return v;
   }
 
+  vec3 safeSceneColor(vec3 c) {
+    vec3 result = vec3(0.0);
+    if (abs(c.r) <= 1000000.0) result.r = c.r;
+    if (abs(c.g) <= 1000000.0) result.g = c.g;
+    if (abs(c.b) <= 1000000.0) result.b = c.b;
+    return result;
+  }
+
   void main() {
     vec3 dir = normalize(vDir);
     if (dir.y < 0.01) discard;
@@ -69,11 +77,11 @@ const CLOUD_FRAG = /* glsl */ `
 
     // Sunlit silver-lining on edges facing sun
     float sunAlign = max(dot(dir, normalize(uSunDir)), 0.0);
-    float rim = pow(sunAlign, 4.0) * 0.62 + (1.0 - cloud) * 0.18;
+    float rim = pow(max(sunAlign, 0.0), 4.0) * 0.62 + (1.0 - cloud) * 0.18;
     vec3 col = mix(uCloudShadow, uCloudLight, clamp(0.38 + rim + n2 * 0.40, 0.0, 1.0));
 
     if (alpha < 0.01) discard;
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(clamp(safeSceneColor(col), vec3(0.0), vec3(12.0)), alpha);
   }
 `;
 
@@ -93,28 +101,36 @@ const MARITIME_SKY_FRAG = /* glsl */ `
   uniform float uNight;
   varying vec3 vDir;
 
+  vec3 safeSceneColor(vec3 c) {
+    vec3 result = vec3(0.0);
+    if (abs(c.r) <= 1000000.0) result.r = c.r;
+    if (abs(c.g) <= 1000000.0) result.g = c.g;
+    if (abs(c.b) <= 1000000.0) result.b = c.b;
+    return result;
+  }
+
   void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
     // Keep the dome maritime blue; gold belongs only on the skyline.
-    float horizonBand = pow(1.0 - h, 16.0);
+    float horizonBand = pow(max(1.0 - h, 0.0), 16.0);
     vec3 col = mix(uZenith, uHorizon, horizonBand);
 
     vec3 sunFlat = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + vec3(1e-4));
     vec3 dirFlat = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-4));
     float sunSide = pow(max(dot(dirFlat, sunFlat), 0.0), 4.2);
-    float sunBand = pow(1.0 - h, 11.0);
+    float sunBand = pow(max(1.0 - h, 0.0), 11.0);
     col = mix(col, uSunColor, sunBand * sunSide * (uNight > 0.5 ? 0.0 : 0.22));
 
     float sun = max(dot(dir, normalize(uSunDir)), 0.0);
-    float glow = pow(sun, 28.0) * 0.10 + pow(sun, 80.0) * 0.36;
+    float glow = pow(max(sun, 0.0), 28.0) * 0.10 + pow(max(sun, 0.0), 80.0) * 0.36;
     float disk = smoothstep(0.9994, 0.99985, sun);
     col += uSunColor * glow * (uNight > 0.5 ? 0.35 : 0.85);
     col += vec3(1.0, 0.96, 0.88) * disk * (uNight > 0.5 ? 0.8 : 1.8);
 
     // Keep luminance in a filmic range so bloom never washes the sky to white.
     col = min(col, vec3(1.35));
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(clamp(safeSceneColor(col), vec3(0.0), vec3(12.0)), 1.0);
   }
 `;
 

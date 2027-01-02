@@ -19,6 +19,41 @@ function resolveUrl(path) {
   return new URL(path, window.location.href).href;
 }
 
+// Degenerate GLB normals and tangents produce NaNs in normal-mapped lighting.
+function repairModelGeometry(root) {
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const attrs = obj.geometry.attributes;
+    for (const name of ['normal', 'tangent']) {
+      const attr = attrs[name];
+      if (!attr) continue;
+      let changed = false;
+      for (let i = 0; i < attr.count; i++) {
+        const x = attr.getX(i), y = attr.getY(i), z = attr.getZ(i);
+        const lengthSq = x * x + y * y + z * z;
+        const valid = Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && Number.isFinite(lengthSq) && lengthSq > 1e-12;
+        if (name === 'normal') {
+          if (!valid) { attr.setXYZ(i, 0, 1, 0); changed = true; }
+        } else {
+          const w = attr.getW(i);
+          if (!valid || !Number.isFinite(w)) {
+            const n = new THREE.Vector3(0, 1, 0);
+            if (attrs.normal) n.set(attrs.normal.getX(i), attrs.normal.getY(i), attrs.normal.getZ(i));
+            if (![n.x, n.y, n.z].every(Number.isFinite) || n.lengthSq() < 1e-12) n.set(0, 1, 0);
+            n.normalize();
+            const t = new THREE.Vector3(1, 0, 0).addScaledVector(n, -n.x);
+            if (t.lengthSq() < 1e-12) t.crossVectors(n, new THREE.Vector3(0, 0, 1));
+            t.normalize();
+            attr.setXYZW(i, t.x, t.y, t.z, Number.isFinite(w) && w < 0 ? -1 : 1);
+            changed = true;
+          }
+        }
+      }
+      if (changed) attr.needsUpdate = true;
+    }
+  });
+}
+
 export function isModelReady(key) {
   return cache.has(key);
 }
@@ -84,6 +119,7 @@ export async function preloadVesselModels() {
   await Promise.all(Object.entries(MODEL_URLS).map(async ([key, url]) => {
     try {
       const gltf = await loader.loadAsync(resolveUrl(url));
+      repairModelGeometry(gltf.scene);
       cache.set(key, gltf);
     } catch (err) {
       console.warn('Vessel GLB unavailable, using procedural fallback:', url, err);

@@ -154,6 +154,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     return h;
   }
 
+  vec3 safeSceneColor(vec3 c) {
+    vec3 result = vec3(0.0);
+    if (abs(c.r) <= 1000000.0) result.r = c.r;
+    if (abs(c.g) <= 1000000.0) result.g = c.g;
+    if (abs(c.b) <= 1000000.0) result.b = c.b;
+    return result;
+  }
+
   void main() {
     vec3 toCam = cameraPosition - vWorldPos;
     float dist = length(toCam);
@@ -172,14 +180,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 N = normalize(vNormal + microN);
 
     // Realistic Schlick Fresnel (F0 = 0.02 for seawater)
-    float NdotV = max(dot(N, V), 0.0);
-    float fresnel = 0.025 + 0.975 * pow(1.0 - NdotV, 4.4);
+    float NdotV = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 0.025 + 0.975 * pow(max(1.0 - NdotV, 0.0), 4.4);
 
     // True sky reflection gradient based on reflected ray elevation.
     // Keep the reflected sky maritime-blue so troughs never pick up muddy haze.
     vec3 R = reflect(-V, N);
     float rElev = clamp(R.y, 0.0, 1.0);
-    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(rElev, 0.52));
+    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(max(rElev, 0.0), 0.52));
     skyRefl = mix(skyRefl, uSkyTop, 0.18);
     float rSun = pow(max(dot(R, L), 0.0), 28.0);
     skyRefl += uSunColor * rSun * 0.38;
@@ -198,10 +206,11 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 0.48, 0.02, 0.58));
 
     // Crisp dual-lobe sun specular glitter dancing on the micro-ripples
-    vec3 H = normalize(L + V);
+    vec3 halfVector = L + V;
+    vec3 H = dot(halfVector, halfVector) > 1e-8 ? normalize(halfVector) : N;
     float NdotH = max(dot(N, H), 0.0);
-    float glitter = pow(NdotH, 480.0) * 5.6;
-    float sunPath = pow(NdotH, 46.0) * 0.28;
+    float glitter = pow(max(NdotH, 0.0), 480.0) * 5.6;
+    float sunPath = pow(max(NdotH, 0.0), 46.0) * 0.28;
     col += vec3(0.92, 0.96, 1.0) * glitter;
     col += uSunColor * sunPath;
 
@@ -215,10 +224,10 @@ const FRAGMENT_SHADER = /* glsl */ `
     col = mix(col, foamCol, clamp(foamAlpha * 0.52, 0.0, 0.48));
 
     // Seamless atmospheric horizon haze
-    float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
+    float fogFactor = 1.0 - exp(-pow(max(dist * uFogDensity, 0.0), 2.0));
     col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(clamp(safeSceneColor(col), vec3(0.0), vec3(12.0)), 1.0);
   }
 `;
 

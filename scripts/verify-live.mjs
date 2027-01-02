@@ -20,7 +20,11 @@ const chrome = spawn(CHROME, [
   '--enable-webgl',
   '--enable-gpu-rasterization',
   '--use-gl=angle',
-  '--use-angle=d3d11',
+  ...(process.platform === 'win32'
+    ? ['--use-angle=d3d11']
+    : process.platform === 'linux'
+      ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+      : []),
   '--window-size=1280,720',
   '--remote-debugging-port=' + PORT,
   'about:blank'
@@ -125,11 +129,12 @@ async function snap(filename) {
     if (!checkBlack) return;
     blackFraction = await blackFractionOfPng(base64);
     console.log(filename, 'black pixel fraction:', blackFraction.toFixed(4));
-    if (blackFraction <= 0.20) return;
-    base64 = null;
-    await sleep(250);
+    // Fail on the first bad frame so a retry cannot hide intermittent flicker.
+    if (blackFraction >= 0.01) {
+      throw new Error(filename + ' contains a black rendering artifact (' + (blackFraction * 100).toFixed(2) + '%)');
+    }
+    return;
   }
-  throw new Error(filename + ' contains a large black rendering artifact (' + (blackFraction * 100).toFixed(1) + '%)');
 }
 
 try {

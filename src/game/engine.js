@@ -14,6 +14,19 @@ import { createSkyAndLighting } from './sky.js';
 import { createCargoShip, createPirateSkiff, createDestinationPort, seatWakeOnWater } from './vessels3d.js';
 import { FxManager } from './fx.js';
 
+// Branches avoid propagating NaN; mix() would evaluate both of its inputs.
+const SAFE_HDR_GLSL = "vec3 safeHdr(vec3 c) {\n  vec3 result = vec3(0.0);\n  if (abs(c.r) <= 1000000.0) result.r = clamp(c.r, 0.0, 12.0);\n  if (abs(c.g) <= 1000000.0) result.g = clamp(c.g, 0.0, 12.0);\n  if (abs(c.b) <= 1000000.0) result.b = clamp(c.b, 0.0, 12.0);\n  return result;\n}";
+
+function patchShader(material, pattern, replacement) {
+  const source = material.fragmentShader;
+  if (!pattern.test(source) || !/void\s+main\s*\(/.test(source)) throw new Error('Could not add HDR safety guard to ' + material.name);
+  pattern.lastIndex = 0;
+  material.fragmentShader = source
+    .replace(pattern, replacement)
+    .replace(/void\s+main\s*\(/, SAFE_HDR_GLSL + '\nvoid main(');
+  material.needsUpdate = true;
+}
+
 export class GameEngine {
   constructor(canvas, radarCanvas, soundEngine, callbacks = {}) {
     this.canvas = canvas;
@@ -48,8 +61,12 @@ export class GameEngine {
       0.26, // tight radius
       1.48  // HDR threshold keeps hull paint and sky stable while catching chrome, glass, and tracers
     );
+    patchShader(this.bloomPass.materialHighPassFilter, /vec4\s+texel\s*=\s*texture2D\(\s*tDiffuse\s*,\s*vUv\s*\)\s*;/, '$& texel.rgb = safeHdr(texel.rgb);');
+    patchShader(this.bloomPass.compositeMaterial, /texture2D\(\s*blurTexture[1-5]\s*,\s*vUv\s*\)/g, 'vec4(safeHdr($&.rgb), 1.0)');
     this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
+    this.outputPass = new OutputPass();
+    patchShader(this.outputPass.material, /gl_FragColor\s*=\s*texture2D\(\s*tDiffuse\s*,\s*vUv\s*\)\s*;/, '$& gl_FragColor.rgb = safeHdr(gl_FragColor.rgb);');
+    this.composer.addPass(this.outputPass);
 
     const initialWeather = WEATHER_PRESETS.sunset;
     this.weather = initialWeather;

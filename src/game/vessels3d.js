@@ -325,6 +325,14 @@ const WAKE_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vWorldPos;
 
+  vec3 safeSceneColor(vec3 c) {
+    vec3 result = vec3(0.0);
+    if (abs(c.r) <= 1000000.0) result.r = c.r;
+    if (abs(c.g) <= 1000000.0) result.g = c.g;
+    if (abs(c.b) <= 1000000.0) result.b = c.b;
+    return result;
+  }
+
   void main() {
     float edge = smoothstep(0.0, 0.50, vUv.x) * smoothstep(1.0, 0.50, vUv.x);
     float head = smoothstep(0.0, 0.22, vUv.y);
@@ -337,7 +345,7 @@ const WAKE_FRAG = /* glsl */ `
     float alpha = edge * head * tail * breakup * foam.a * uOpacity * nearFade;
     if (alpha < 0.012) discard;
     vec3 col = mix(vec3(0.72, 0.84, 0.90), vec3(0.93, 0.97, 1.0), foam.a);
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(clamp(safeSceneColor(col), vec3(0.0), vec3(12.0)), alpha);
   }
 `;
 
@@ -346,6 +354,14 @@ const BOW_FRAG = /* glsl */ `
   uniform float uScroll;
   varying vec2 vUv;
   varying vec3 vWorldPos;
+
+  vec3 safeSceneColor(vec3 c) {
+    vec3 result = vec3(0.0);
+    if (abs(c.r) <= 1000000.0) result.r = c.r;
+    if (abs(c.g) <= 1000000.0) result.g = c.g;
+    if (abs(c.b) <= 1000000.0) result.b = c.b;
+    return result;
+  }
 
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
@@ -356,7 +372,7 @@ const BOW_FRAG = /* glsl */ `
     float nearFade = smoothstep(2.2, 7.5, camDist);
     float alpha = radial * bow * (0.22 + 0.78 * foam.a) * 0.42 * nearFade;
     if (alpha < 0.012) discard;
-    gl_FragColor = vec4(vec3(0.90, 0.96, 0.99), alpha);
+    gl_FragColor = vec4(clamp(safeSceneColor(vec3(0.90, 0.96, 0.99)), vec3(0.0), vec3(12.0)), alpha);
   }
 `;
 
