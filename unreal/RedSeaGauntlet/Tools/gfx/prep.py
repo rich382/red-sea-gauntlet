@@ -55,6 +55,8 @@ def model(k, name, fwd, origin, scale, grade=None, rough_min=0.0, metal_max=1.0,
         O[..., 2] = np.minimum(O[..., 2] * pbr.get('metallicFactor', 1), metal_max)
         N = arr(glb.image(j, buf, mt['normalTexture']).resize((size, size), Image.LANCZOS))
         N[..., 1] = 1 - N[..., 1]  # OpenGL -> DirectX
+        if k == 'ship' and i == 1:
+            N[..., :2] = .5 + (N[..., :2] - .5) * .3
         save(A, 'T_%s_A' % mn); save(O, 'T_%s_O' % mn); save(N, 'T_%s_N' % mn)
         manifest['materials'][mn] = dict(kind='pbr')
         p = to_ue((m['p'] - np.array(origin)) * scale, fwd)
@@ -73,7 +75,7 @@ def grade_ship(A, i):
     l = (A * [.3, .59, .11]).sum(-1, keepdims=True)
     red = np.clip((A[..., :1] - A[..., 1:2]) * 3, 0, 1)
     red = np.clip(red * 1.4, 0, 1)
-    paint = np.clip(l * 2.4, 0, 1.6) * (np.array([.20, .26, .35]) if i == 1 else np.array([.36, .13, .10]))
+    paint = np.clip(l * 2.4, 0, 1.6) * (np.array([.15, .21, .32]) if i == 1 else np.array([.36, .13, .10]))
     return A * (1 - red) * .9 + paint * red
 
 def grade_skiff(A, i):

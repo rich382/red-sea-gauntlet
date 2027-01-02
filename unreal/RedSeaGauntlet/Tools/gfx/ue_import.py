@@ -161,7 +161,7 @@ def fx_mats():
     setp(g.m, 'shading_model', unreal.MaterialShadingModel.MSM_UNLIT, True); setp(g.m, 'two_sided', True)
     vc = g.n('VertexColor'); s = g.sample(t, 'fx'); uv1 = g.n('TextureCoordinate', coordinate_index=1)
     ins = {'C': (vc, ''), 'Al': (vc, 'A'), 'S': (s, 'RGB'), 'U': (uv1, '')}
-    g.out(g.custom('float k = lerp(S.g, S.g * (0.4 + S.b * 1.6), U.x); return (C + k * k * k * 0.12) * k * Al * U.y;', 3, ins), '', MP.MP_EMISSIVE_COLOR)
+    g.out(g.custom('float k = lerp(S.g, saturate(S.r * 1.3) * (0.5 + S.b), U.x); return (C + k * k * k * 0.12) * k * Al * U.y;', 3, ins), '', MP.MP_EMISSIVE_COLOR)
     g.done()
 
 # ---------- meshes ----------

@@ -78,12 +78,12 @@ for (int i = 0; i < %d; i++) {
   float wakeLen = hl * 2 + 9000 * (0.4 + sp) * (B.w > 0.5 ? 0.6 : 1.3);
   if (lx > hl + hw * 2 || lx < -hl - wakeLen || ly > hw * 3 + wakeLen * 0.4) continue;
   float nx = lx / hl;
-  float taper = nx > 0.3 ? sqrt(saturate(1 - (nx - 0.3) / 0.7 * (nx - 0.3) / 0.7)) : (nx < -0.8 ? lerp(1.0, 0.7, saturate((-nx - 0.8) / 0.2)) : 1.0);
-  float edge = max(ly - hw * taper, abs(lx) - hl);
-  float band = hw * 0.45 + 70;
-  float bow = saturate(nx * 0.8 + 0.4);
+  float tb = (nx - 0.55) / 0.45; float taper = nx > 0.55 ? sqrt(saturate(1 - tb * tb)) : (nx < -0.8 ? lerp(1.0, 0.7, saturate((-nx - 0.8) / 0.2)) : 1.0);
+  float ex = max(abs(lx) - hl, 0); float ey = max(ly - hw * taper, 0); float edge = length(float2(ex * 2.5, ey));
+  float band = hw * 0.22 + 60;
+  float bow = saturate((nx - 0.2) * 1.4);
   float contact = saturate(1 - edge / (band * (0.6 + 1.6 * sp * (0.4 + bow))));
-  contact *= 0.5 + 0.6 * sp;
+  contact *= (0.3 + 0.35 * sp + 0.3 * bow * sp) * (0.55 + 0.9 * macro2);
   float back = max(0, -lx - hl * 0.6);
   float along = saturate(1 - back / wakeLen);
   float core = saturate(1 - ly / (hw * 0.8 + back * 0.08)) * along * along * saturate((-hl * 0.5 - lx) / (hl * 0.5));
@@ -91,7 +91,7 @@ for (int i = 0; i < %d; i++) {
   float armPos = hw * 0.8 + armD * 0.30;
   float armW = hw * 0.25 + 40 + armD * 0.05;
   float arm = saturate(1 - abs(ly - armPos) / armW) * saturate(1 - armD / (wakeLen * 0.8)) * step(0.001, armD);
-  float wash = saturate(1 - edge / (band * 3)) * sp * 0.6;
+  float wash = saturate(1 - edge / (band * 3)) * sp * (0.25 + 0.4 * bow);
   vfoam = max(vfoam, max(contact, max(core * (0.2 + 0.7 * sp), max(arm * sp * 0.75, wash * 0.7))));
   aer = max(aer, max(saturate(1 - ly / (hw * 1.4 + back * 0.16)) * along * sp * step(lx, 0), saturate(1 - edge / (band * 4)) * (0.3 + 0.7 * sp)));
   if (B.w > 0.5) {
@@ -110,7 +110,7 @@ float foam = smoothstep(0.92 - amt * 0.85, 1.18 - amt * 0.8, pat * 0.85 + fA.y *
 foam *= 1 - saturate((dist - 40000) / 80000) * 0.7;
 
 float crestL = saturate(h / 55 * 0.5 + 0.5);
-float3 deep = float3(0.003, 0.018, 0.040);
+float3 deep = float3(0.003, 0.022, 0.050);
 float3 teal = float3(0.006, 0.050, 0.070);
 float3 col = lerp(deep, teal, saturate(crestL * crestL * 0.6 + aer * 0.6));
 col = lerp(col, float3(0.015, 0.11, 0.13), aer * 0.45);
@@ -119,7 +119,7 @@ float sss = back2 * crestL * crestL * saturate(dot(N.xy, V.xy) * 4 + 0.5);
 float3 emis = float3(0.006, 0.045, 0.050) * sss + float3(0.001, 0.006, 0.012) * (0.6 + aer * 1.5);
 float3 baseC = lerp(col, float3(0.85, 0.88, 0.90), foam);
 emis *= 1 - foam;
-float rough = lerp(lerp(0.09, 0.2, saturate(dist / 120000.0)), 0.7, foam);
+float rough = lerp(lerp(0.08, 0.17, saturate(dist / 120000.0)), 0.7, foam);
 N = normalize(lerp(N, float3(0, 0, 1), foam * 0.5));
 ''' % NV
 

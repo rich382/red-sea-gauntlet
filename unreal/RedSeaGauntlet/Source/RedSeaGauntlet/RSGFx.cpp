@@ -149,10 +149,11 @@ void ARSGFx::Explosion(const FVector& At, float Scale)
 {
 	FRSGParticle& Core = Add(true, At, FVector::ZeroVector, 0.18f, 400.f * Scale, 700.f * Scale, FLinearColor(1.f, 0.55f, 0.2f));
 	Core.Gain = 8.f;
-	for (int32 I = 0; I < 16; ++I)
+	for (int32 I = 0; I < 22; ++I)
 	{
-		FRSGParticle& P = Add(true, At + RndDir() * 80.f * Scale, (RndDir() + FVector(0, 0, 0.5f)) * Rnd(300, 900) * Scale, Rnd(0.6f, 1.3f), 250.f * Scale, 600.f * Scale, FireCol);
-		P.Shape = 1.f; P.Drag = 3.f; P.Gain = 4.f;
+		const float Hot = FMath::FRand();
+		FRSGParticle& P = Add(true, At + RndDir() * 100.f * Scale, (RndDir() * 0.7f + FVector(0, 0, 0.6f)) * Rnd(200, 800) * Scale, Rnd(0.5f, 1.2f), 300.f * Scale, Rnd(550, 850) * Scale, FMath::Lerp(FLinearColor(0.9f, 0.16f, 0.02f), FLinearColor(1.f, 0.5f, 0.12f), Hot));
+		P.Shape = 1.f; P.Drag = 3.f; P.Gain = 1.5f + 2.5f * Hot;
 	}
 	for (int32 I = 0; I < 18; ++I)
 	{
@@ -196,8 +197,8 @@ void ARSGFx::Flares(const FVector& From)
 	for (int32 I = 0; I < 8; ++I)
 	{
 		const float A = I * PI / 4.f + Rnd(-0.2f, 0.2f);
-		FRSGParticle& P = Add(true, From, FVector(FMath::Cos(A) * 2200.f, FMath::Sin(A) * 2200.f, Rnd(2200, 3200)), Rnd(3.5f, 4.5f), 260.f, 160.f, FLinearColor(1.f, 0.3f, 0.15f));
-		P.Gravity = 500.f; P.Drag = 0.9f; P.Gain = 20.f; P.Trail = 0.03f;
+		FRSGParticle& P = Add(true, From, FVector(FMath::Cos(A) * 2600.f, FMath::Sin(A) * 2600.f, Rnd(1200, 2000)), Rnd(3.5f, 4.5f), 380.f, 240.f, FLinearColor(1.f, 0.3f, 0.15f));
+		P.Gravity = 350.f; P.Drag = 0.9f; P.Gain = 10.f; P.Trail = 0.03f;
 	}
 	Flash(From, FLinearColor(1.f, 0.35f, 0.2f), 2000.f, 8000.f, 2.f);
 }

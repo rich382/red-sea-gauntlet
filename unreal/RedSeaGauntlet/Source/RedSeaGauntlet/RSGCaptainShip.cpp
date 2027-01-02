@@ -11,7 +11,7 @@
 ARSGCaptainShip::ARSGCaptainShip()
 {
 	Collision->SetBoxExtent(FVector(3000.f, 500.f, 600.f));
-	HullHalfLength = 3250.f;
+	HullHalfLength = 3150.f;
 	HullHalfWidth = 520.f;
 	WaveResponse = 0.35f;
 	WaveDamping = 1.2f;
@@ -77,7 +77,7 @@ void ARSGCaptainShip::TickVesselFx(float DeltaSeconds)
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			const FVector Out = GetActorRightVector() * (Side * 350.f) + GetActorForwardVector() * Speed * 0.9f + FVector(0, 0, 160);
-			Fx->Spray(HullPoint(FVector(2900.f, Side * 200.f, 30.f)), Out, 1.6f);
+			Fx->Spray(HullPoint(FVector(2500.f, Side * 480.f, 30.f)), Out, 1.3f);
 		}
 	}
 }

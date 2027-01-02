@@ -362,12 +362,19 @@ void ARSGGameMode::UpdateShotCamera()
 	ShotCam->SetActorLocationAndRotation(CamLoc, (LookAt - CamLoc).Rotation());
 }
 
+static AHUD* PC_Hud(UWorld* W)
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(W, 0);
+	return PC ? PC->GetHUD() : nullptr;
+}
+
 void ARSGGameMode::CaptureShowcaseShot(int32 Index)
 {
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Screenshots"));
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	const FString File = Dir / ShotNames[Index] + TEXT(".png");
-	FScreenshotRequest::RequestScreenshot(File, Index == 0 || Index == 1, false);
+	if (AHUD* Hud = PC_Hud(GetWorld())) Hud->bShowHUD = Index < 2;
+	FScreenshotRequest::RequestScreenshot(File, true, false);
 	UE_LOG(LogTemp, Display, TEXT("RSGShot %s"), ShotNames[Index]);
 }
 
@@ -407,7 +414,7 @@ void ARSGGameMode::TickScreenshot(float Dt)
 				PlayerShip->FireShotFx(EnemySkiffs[0]->GetActorLocation() + FVector(0, 0, 60), FMath::FRand() < 0.5f);
 				EnemySkiffs[FMath::RandRange(0, 1)]->FireAtShipFx();
 				if (!EnemySkiffs[2]->bDead && Left < 0.6f) EnemySkiffs[2]->ApplyDamage(100000.f);
-				if (Left < 1.6f && PlayerShip->FlaresLeft > 0 && PlayerShip->FlareCooldown <= 0.f) PlayerShip->FireFlares();
+				if (Left < 1.1f && PlayerShip->FlaresLeft > 0 && PlayerShip->FlareCooldown <= 0.f) PlayerShip->FireFlares();
 			}
 		}
 	}
