@@ -1,0 +1,40 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RSGVesselPawn.h"
+#include "RSGTypes.h"
+#include "RSGPirateSkiff.generated.h"
+
+class ARSGCaptainShip;
+
+UCLASS()
+class REDSEAGAUNTLET_API ARSGPirateSkiff : public ARSGVesselPawn
+{
+	GENERATED_BODY()
+
+public:
+	ARSGPirateSkiff();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	void ConfigureFromCareer(const FRGCareer& Career);
+	void ConfigureAI(float InHealth, float InDamage, float Interval);
+	void StartFire();
+	void StopFire();
+	void FireRpg();
+	void ApplyKnockback(const FVector& Impulse);
+	void Disrupt(float Seconds);
+	void SetTargetShip(ARSGCaptainShip* Ship);
+
+	UPROPERTY() FRGPirateStats Stats;
+	UPROPERTY() bool bIsAI = false;
+	UPROPERTY() bool bFiring = false;
+	UPROPERTY() float FireCooldown = 0.f;
+	UPROPERTY() float RpgCooldown = 0.f;
+	UPROPERTY() float DisruptTime = 0.f;
+	UPROPERTY() float CaptureProgress = 0.f;
+	UPROPERTY() float AIDamage = 5.f;
+	UPROPERTY() float AIFireInterval = 1.7f;
+	UPROPERTY() TWeakObjectPtr<ARSGCaptainShip> TargetShip;
+};

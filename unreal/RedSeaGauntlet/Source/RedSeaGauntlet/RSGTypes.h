@@ -1,0 +1,324 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RSGTypes.generated.h"
+
+UENUM(BlueprintType)
+enum class ERSGRole : uint8
+{
+	Captain,
+	Pirate
+};
+
+UENUM(BlueprintType)
+enum class ERSGFlow : uint8
+{
+	Title,
+	Armory,
+	Mission,
+	Paused,
+	Result
+};
+
+USTRUCT(BlueprintType)
+struct FRGUpgradeDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FString Category;
+	UPROPERTY() int32 MaxLevel = 1;
+	UPROPERTY() int32 StartLevel = 0;
+	UPROPERTY() TArray<int32> Costs;
+	UPROPERTY() FString Description;
+};
+
+USTRUCT(BlueprintType)
+struct FRGCareer
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Version = 1;
+	UPROPERTY() ERSGRole Role = ERSGRole::Captain;
+	UPROPERTY() FString CommanderName = TEXT("Capt. Vance");
+	UPROPERTY() int32 Cash = 15000;
+	UPROPERTY() int32 TotalEarnings = 0;
+	UPROPERTY() int32 MissionsCompleted = 0;
+	UPROPERTY() int32 MissionsFailed = 0;
+	UPROPERTY() int32 SkiffsRepelled = 0;
+	UPROPERTY() int32 ShipsCaptured = 0;
+	UPROPERTY() float HullHp = 220.f;
+	UPROPERTY() float MaxHp = 220.f;
+	UPROPERTY() TMap<FName, int32> Upgrades;
+};
+
+USTRUCT(BlueprintType)
+struct FRGCaptainStats
+{
+	GENERATED_BODY()
+
+	float MaxHp = 220.f;
+	float DamageReduction = 0.f;
+	float MaxSpeed = 1400.f;
+	float TurnRate = 28.f;
+	int32 TurretCount = 1;
+	float TurretFireRate = 5.6f;
+	float TurretDamage = 17.f;
+	int32 WireLevel = 0;
+	float WaterForce = 32.f;
+	float WaterRange = 6000.f;
+	float WaterCooldown = 4.2f;
+	int32 FlareCharges = 2;
+	float FlareCooldown = 7.5f;
+	float FlareRadius = 3600.f;
+};
+
+USTRUCT(BlueprintType)
+struct FRGPirateStats
+{
+	GENERATED_BODY()
+
+	float MaxHp = 110.f;
+	float KnockbackResist = 0.f;
+	float MaxSpeed = 2400.f;
+	float TurnRate = 72.f;
+	float FireRate = 6.8f;
+	float BulletDamage = 12.f;
+	int32 RpgLevel = 0;
+	float RpgDamage = 0.f;
+	float RpgCooldown = 99.f;
+	int32 WingmanCount = 0;
+};
+
+USTRUCT(BlueprintType)
+struct FRGContract
+{
+	GENERATED_BODY()
+
+	FName Id;
+	FString Name;
+	FString Subtitle;
+	FString Threat;
+	int32 ThreatLevel = 1;
+	float Distance = 90000.f;
+	int32 BasePayout = 12000;
+	int32 SkiffBonus = 1800;
+	int32 TotalWaves = 3;
+	TArray<int32> SkiffsPerWave;
+	TArray<float> WaveAts;
+	float EnemyBulletDamage = 5.f;
+	float EnemyFireInterval = 1.7f;
+	float BoardingRate = 6.2f;
+	float TargetHp = 220.f;
+	float TargetSpeed = 1100.f;
+	float CaptureTime = 10.f;
+	int32 RansomPayout = 14000;
+};
+
+namespace RSG
+{
+	inline const TArray<FRGUpgradeDef>& CaptainUpgrades()
+	{
+		static TArray<FRGUpgradeDef> Defs;
+		if (Defs.Num() == 0)
+		{
+			auto Add = [&](const TCHAR* Id, const TCHAR* Name, const TCHAR* Cat, int32 Max, int32 Start, TArray<int32> Costs, const TCHAR* Desc)
+			{
+				FRGUpgradeDef D;
+				D.Id = Id; D.Name = Name; D.Category = Cat; D.MaxLevel = Max; D.StartLevel = Start; D.Costs = MoveTemp(Costs); D.Description = Desc;
+				Defs.Add(D);
+			};
+			Add(TEXT("barbedWire"), TEXT("Barbed / Razor Wire"), TEXT("Anti-Boarding"), 3, 0, {3500, 7500, 14000}, TEXT("Concertina wire along the gunwales."));
+			Add(TEXT("waterCannon"), TEXT("High-Pressure Water Cannons"), TEXT("Active Defense"), 3, 1, {0, 6000, 13000}, TEXT("Q / RMB blasts skiffs off the hull."));
+			Add(TEXT("turrets"), TEXT("Deck .50 Cal Turrets"), TEXT("Primary Weapon"), 4, 1, {0, 8500, 16500, 28000}, TEXT("Mouse-aimed heavy tracers."));
+			Add(TEXT("securityTeam"), TEXT("Armed Security Team"), TEXT("Autonomous Defense"), 3, 0, {7500, 15000, 26000}, TEXT("Contractors auto-fire on skiffs."));
+			Add(TEXT("hullArmor"), TEXT("Reinforced Hull Armor"), TEXT("Survivability"), 4, 0, {6000, 12500, 22000, 35000}, TEXT("Raises max HP and cuts incoming damage."));
+			Add(TEXT("engine"), TEXT("Marine Diesel Overhaul"), TEXT("Propulsion"), 4, 0, {5500, 11000, 19500, 30000}, TEXT("Higher top speed and rudder response."));
+			Add(TEXT("lrad"), TEXT("LRAD Acoustic Cannon"), TEXT("Area Denial"), 3, 0, {6500, 13000, 22500}, TEXT("Slows nearby skiffs."));
+			Add(TEXT("flares"), TEXT("Flare / Chaff"), TEXT("Active Defense"), 3, 0, {4000, 8500, 15000}, TEXT("F dumps flares to break RPG locks."));
+		}
+		return Defs;
+	}
+
+	inline const TArray<FRGUpgradeDef>& PirateUpgrades()
+	{
+		static TArray<FRGUpgradeDef> Defs;
+		if (Defs.Num() == 0)
+		{
+			auto Add = [&](const TCHAR* Id, const TCHAR* Name, const TCHAR* Cat, int32 Max, int32 Start, TArray<int32> Costs, const TCHAR* Desc)
+			{
+				FRGUpgradeDef D;
+				D.Id = Id; D.Name = Name; D.Category = Cat; D.MaxLevel = Max; D.StartLevel = Start; D.Costs = MoveTemp(Costs); D.Description = Desc;
+				Defs.Add(D);
+			};
+			Add(TEXT("outboards"), TEXT("Twin Outboard Engines"), TEXT("Propulsion"), 4, 1, {0, 5000, 11000, 20000}, TEXT("Straight-line speed and carving turns."));
+			Add(TEXT("hmg"), TEXT("Mounted HMG / AK Crew"), TEXT("Primary Weapon"), 4, 1, {0, 5500, 12000, 22000}, TEXT("Bow gun to suppress merchant security."));
+			Add(TEXT("rpg"), TEXT("RPG-7 Rocket Launcher"), TEXT("Heavy Weapon"), 3, 0, {4500, 10000, 18500}, TEXT("Q / RMB rockets against hull and turrets."));
+			Add(TEXT("grapples"), TEXT("Grappling Hooks & Ladders"), TEXT("Boarding Gear"), 3, 0, {3500, 8000, 15000}, TEXT("Faster capture, less wire damage."));
+			Add(TEXT("skiffHull"), TEXT("Reinforced Skiff Hull"), TEXT("Survivability"), 4, 0, {4000, 9000, 16500, 27000}, TEXT("Absorbs .50 cal and water-cannon hits."));
+			Add(TEXT("wingmen"), TEXT("Wingman Fast Skiffs"), TEXT("Raiding Pack"), 3, 0, {6500, 14500, 26000}, TEXT("Allied boats draw turret fire."));
+		}
+		return Defs;
+	}
+
+	inline int32 UpgradeLevel(const FRGCareer& Career, FName Id)
+	{
+		if (const int32* Found = Career.Upgrades.Find(Id))
+		{
+			return *Found;
+		}
+		return 0;
+	}
+
+	inline FRGCaptainStats ComputeCaptain(const FRGCareer& Career)
+	{
+		const int32 Hull = UpgradeLevel(Career, TEXT("hullArmor"));
+		const int32 Eng = UpgradeLevel(Career, TEXT("engine"));
+		const int32 Tur = FMath::Max(1, UpgradeLevel(Career, TEXT("turrets")));
+		const int32 Water = UpgradeLevel(Career, TEXT("waterCannon"));
+		const int32 Flare = UpgradeLevel(Career, TEXT("flares"));
+		FRGCaptainStats S;
+		S.MaxHp = 220.f + Hull * 45.f;
+		S.DamageReduction = Hull * 0.10f;
+		S.MaxSpeed = 1400.f * (1.f + Eng * 0.14f);
+		S.TurnRate = 28.f * (1.f + Eng * 0.14f);
+		S.TurretCount = Tur;
+		S.TurretFireRate = 4.f + Tur * 1.6f;
+		S.TurretDamage = 14.f + Tur * 3.f;
+		S.WireLevel = UpgradeLevel(Career, TEXT("barbedWire"));
+		S.WaterForce = Water > 0 ? 2200.f + Water * 900.f : 0.f;
+		S.WaterRange = Water > 0 ? 4800.f + Water * 1200.f : 0.f;
+		S.WaterCooldown = Water > 0 ? FMath::Max(2.6f, 4.8f - Water * 0.6f) : 5.f;
+		S.FlareCharges = 2 + Flare * 3;
+		S.FlareCooldown = FMath::Max(3.5f, 7.5f - Flare * 1.2f);
+		S.FlareRadius = 3600.f + Flare * 1200.f;
+		return S;
+	}
+
+	inline FRGPirateStats ComputePirate(const FRGCareer& Career)
+	{
+		const int32 Out = FMath::Max(1, UpgradeLevel(Career, TEXT("outboards")));
+		const int32 Hmg = FMath::Max(1, UpgradeLevel(Career, TEXT("hmg")));
+		const int32 Rpg = UpgradeLevel(Career, TEXT("rpg"));
+		const int32 Hull = UpgradeLevel(Career, TEXT("skiffHull"));
+		FRGPirateStats S;
+		S.MaxHp = 110.f + Hull * 30.f;
+		S.KnockbackResist = Hull * 0.15f;
+		S.MaxSpeed = 2200.f + Out * 280.f;
+		S.TurnRate = 70.f + Out * 8.f;
+		S.FireRate = 5.f + Hmg * 1.8f;
+		S.BulletDamage = 8.f + Hmg * 4.f;
+		S.RpgLevel = Rpg;
+		S.RpgDamage = Rpg > 0 ? 45.f + Rpg * 18.f : 0.f;
+		S.RpgCooldown = Rpg > 0 ? FMath::Max(4.5f, 8.5f - Rpg * 1.2f) : 99.f;
+		S.WingmanCount = UpgradeLevel(Career, TEXT("wingmen"));
+		return S;
+	}
+
+	inline FRGCareer NewCareer(ERSGRole Role)
+	{
+		FRGCareer C;
+		C.Role = Role;
+		const TArray<FRGUpgradeDef>& Defs = Role == ERSGRole::Pirate ? PirateUpgrades() : CaptainUpgrades();
+		for (const FRGUpgradeDef& D : Defs)
+		{
+			C.Upgrades.Add(D.Id, D.StartLevel);
+		}
+		if (Role == ERSGRole::Pirate)
+		{
+			C.CommanderName = TEXT("Commander Abdi");
+			C.Cash = 8000;
+			const FRGPirateStats S = ComputePirate(C);
+			C.MaxHp = C.HullHp = S.MaxHp;
+		}
+		else
+		{
+			C.CommanderName = TEXT("Capt. Vance");
+			C.Cash = 15000;
+			const FRGCaptainStats S = ComputeCaptain(C);
+			C.MaxHp = C.HullHp = S.MaxHp;
+		}
+		return C;
+	}
+
+	inline FRGContract CaptainContract(int32 Index)
+	{
+		FRGContract C;
+		switch (FMath::Clamp(Index, 0, 3))
+		{
+		case 1:
+			C.Id = TEXT("aden_corridor"); C.Name = TEXT("Gulf of Aden Corridor"); C.Subtitle = TEXT("Dusk transit through the IRTC");
+			C.Threat = TEXT("MODERATE"); C.ThreatLevel = 2; C.Distance = 110000.f; C.BasePayout = 24000; C.SkiffBonus = 2600;
+			C.TotalWaves = 4; C.SkiffsPerWave = {2, 3, 3, 4}; C.WaveAts = {0.04f, 0.28f, 0.54f, 0.80f};
+			C.EnemyBulletDamage = 7.f; C.EnemyFireInterval = 1.45f; C.BoardingRate = 8.f;
+			break;
+		case 2:
+			C.Id = TEXT("bab_el_mandeb"); C.Name = TEXT("Bab el-Mandeb Gauntlet"); C.Subtitle = TEXT("Squall through the Red Sea chokepoint");
+			C.Threat = TEXT("HIGH"); C.ThreatLevel = 3; C.Distance = 130000.f; C.BasePayout = 42000; C.SkiffBonus = 3800;
+			C.TotalWaves = 5; C.SkiffsPerWave = {3, 3, 4, 4, 5}; C.WaveAts = {0.04f, 0.22f, 0.42f, 0.62f, 0.82f};
+			C.EnemyBulletDamage = 9.f; C.EnemyFireInterval = 1.2f; C.BoardingRate = 10.f;
+			break;
+		case 3:
+			C.Id = TEXT("night_tanker"); C.Name = TEXT("High-Risk Night Transit"); C.Subtitle = TEXT("Moonlit sprint through Pirate Alley");
+			C.Threat = TEXT("EXTREME"); C.ThreatLevel = 4; C.Distance = 150000.f; C.BasePayout = 70000; C.SkiffBonus = 5500;
+			C.TotalWaves = 6; C.SkiffsPerWave = {3, 4, 4, 5, 5, 6}; C.WaveAts = {0.04f, 0.20f, 0.38f, 0.56f, 0.72f, 0.86f};
+			C.EnemyBulletDamage = 12.f; C.EnemyFireInterval = 1.0f; C.BoardingRate = 12.5f;
+			break;
+		default:
+			C.Id = TEXT("coastal_run"); C.Name = TEXT("Coastal Run: Djibouti to Berbera"); C.Subtitle = TEXT("Morning transit along the Somali coast");
+			C.Threat = TEXT("LOW"); C.ThreatLevel = 1; C.Distance = 90000.f; C.BasePayout = 12000; C.SkiffBonus = 1800;
+			C.TotalWaves = 3; C.SkiffsPerWave = {2, 2, 3}; C.WaveAts = {0.0f, 0.40f, 0.78f};
+			C.EnemyBulletDamage = 5.f; C.EnemyFireInterval = 1.7f; C.BoardingRate = 6.2f;
+			break;
+		}
+		return C;
+	}
+
+	inline FRGContract PirateContract(int32 Index)
+	{
+		FRGContract C;
+		switch (FMath::Clamp(Index, 0, 3))
+		{
+		case 1:
+			C.Id = TEXT("container_feeder"); C.Name = TEXT("MV Red Horizon"); C.Subtitle = TEXT("Container feeder heading for Aden");
+			C.Threat = TEXT("MODERATE"); C.ThreatLevel = 2; C.Distance = 100000.f; C.TargetHp = 320.f; C.TargetSpeed = 1200.f;
+			C.CaptureTime = 13.f; C.RansomPayout = 28000;
+			break;
+		case 2:
+			C.Id = TEXT("armed_freighter"); C.Name = TEXT("MV Iron Meridian"); C.Subtitle = TEXT("Armed freighter in heavy squalls");
+			C.Threat = TEXT("HIGH"); C.ThreatLevel = 3; C.Distance = 115000.f; C.TargetHp = 440.f; C.TargetSpeed = 1350.f;
+			C.CaptureTime = 16.f; C.RansomPayout = 52000;
+			break;
+		case 3:
+			C.Id = TEXT("escorted_tanker"); C.Name = TEXT("MV Sovereign Crown"); C.Subtitle = TEXT("Night prize with a full anti-piracy suite");
+			C.Threat = TEXT("EXTREME"); C.ThreatLevel = 4; C.Distance = 130000.f; C.TargetHp = 600.f; C.TargetSpeed = 1480.f;
+			C.CaptureTime = 19.f; C.RansomPayout = 90000;
+			break;
+		default:
+			C.Id = TEXT("coastal_trawler"); C.Name = TEXT("MV Al-Bahr"); C.Subtitle = TEXT("Lightly guarded freighter off Bosaso");
+			C.Threat = TEXT("LOW"); C.ThreatLevel = 1; C.Distance = 85000.f; C.TargetHp = 220.f; C.TargetSpeed = 1050.f;
+			C.CaptureTime = 10.f; C.RansomPayout = 14000;
+			break;
+		}
+		return C;
+	}
+
+	inline FString RankTitle(const FRGCareer& Career)
+	{
+		const int32 E = Career.TotalEarnings;
+		if (Career.Role == ERSGRole::Pirate)
+		{
+			if (E >= 280000) return TEXT("Warlord of the Aden");
+			if (E >= 150000) return TEXT("Boss of Bosaso");
+			if (E >= 70000) return TEXT("Gulf Corsair");
+			if (E >= 25000) return TEXT("Raiding Coxswain");
+			return TEXT("Skiff Runner");
+		}
+		if (E >= 280000) return TEXT("Commodore of the Red Sea");
+		if (E >= 150000) return TEXT("Senior Fleet Captain");
+		if (E >= 70000) return TEXT("Corridor Veteran");
+		if (E >= 25000) return TEXT("Merchant Captain");
+		return TEXT("Coastal Master");
+	}
+}
