@@ -5,6 +5,7 @@
 #include "RSGTypes.h"
 #include "RSGCaptainShip.generated.h"
 
+class ARSGPirateSkiff;
 UCLASS()
 class REDSEAGAUNTLET_API ARSGCaptainShip : public ARSGVesselPawn
 {
@@ -24,6 +25,14 @@ public:
 	virtual void TickVesselFx(float DeltaSeconds) override;
 	virtual void OnVesselDestroyed() override;
 	void FireShotFx(const FVector& Target, bool bForceHit = false);
+	void ConfigureDefense(int32 Threat);
+	ARSGPirateSkiff* NearestSkiff(const FVector& Around, float Range, bool bIncludePlayer) const;
+
+	int32 SecurityLevel = 0;
+	int32 LradLevel = 0;
+	int32 DefenseLevel = 0;
+	float AutoFireClock = 2.f;
+	float DefenseClock = 12.f;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> TurretMesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> WaterCannonMesh;

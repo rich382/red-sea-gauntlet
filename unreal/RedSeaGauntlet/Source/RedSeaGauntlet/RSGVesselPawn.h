@@ -56,6 +56,9 @@ public:
 	bool bOpenHull = false;
 	bool bScripted = false;
 	bool bDeathFxDone = false;
+	float DamageReduction = 0.f;
+	float ThrottleInput = 0.f;
+	float BaseArmLength = 0.f;
 	virtual void TickVesselFx(float DeltaSeconds) {}
 	virtual void OnVesselDestroyed() {}
 	FVector HullPoint(const FVector& Local) const;

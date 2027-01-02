@@ -29,6 +29,12 @@ public:
 	virtual void TickVesselFx(float DeltaSeconds) override;
 	virtual void OnVesselDestroyed() override;
 	void FireAtShipFx();
+	void AimGun(const FVector& Target);
+
+	float SlowFactor = 1.f;
+	float CaptureTime = 12.f;
+	bool bWingman = false;
+	float WingOffset = 0.f;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> BowGun;
 
 	UPROPERTY() FRGPirateStats Stats;

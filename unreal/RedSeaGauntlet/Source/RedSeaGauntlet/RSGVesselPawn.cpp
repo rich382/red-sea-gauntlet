@@ -9,6 +9,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "RSGFx.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 
 ARSGVesselPawn::ARSGVesselPawn()
 {
@@ -164,7 +166,7 @@ void ARSGVesselPawn::ApplyDamage(float Amount)
 	{
 		return;
 	}
-	Health -= Amount;
+	Health -= Amount * (1.f - FMath::Clamp(DamageReduction, 0.f, 0.8f));
 	if (Health <= 0.f)
 	{
 		Health = 0.f;
@@ -172,10 +174,18 @@ void ARSGVesselPawn::ApplyDamage(float Amount)
 	}
 }
 
-void ARSGVesselPawn::InputThrottle(float V) { if (bScripted) return; Throttle = FMath::Clamp(V, -1.f, 1.f); }
+void ARSGVesselPawn::InputThrottle(float V) { if (bScripted) return; ThrottleInput = FMath::Clamp(V, -1.f, 1.f); }
 void ARSGVesselPawn::InputSteer(float V) { if (bScripted) return; Steer = FMath::Clamp(V, -1.f, 1.f); }
-void ARSGVesselPawn::InputLookYaw(float V) { CameraYaw += V; }
-void ARSGVesselPawn::InputLookPitch(float V) { CameraPitch = FMath::Clamp(CameraPitch + V, -55.f, 18.f); }
+void ARSGVesselPawn::InputLookYaw(float V)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (PC && PC->IsInputKeyDown(EKeys::MiddleMouseButton)) CameraYaw += V * 1.5f;
+}
+void ARSGVesselPawn::InputLookPitch(float V)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (PC && PC->IsInputKeyDown(EKeys::MiddleMouseButton)) CameraPitch = FMath::Clamp(CameraPitch + V, -55.f, -3.f);
+}
 
 void ARSGVesselPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
@@ -202,6 +212,11 @@ void ARSGVesselPawn::Tick(float DeltaSeconds)
 		return;
 	}
 
+	if (bPlayerControlledVessel && !bScripted)
+	{
+		// engine telegraph: W/S change the setting and it holds when released
+		Throttle = FMath::Clamp(Throttle + ThrottleInput * 0.8f * DeltaSeconds, -0.3f, 1.f);
+	}
 	const float TargetSpeed = Throttle * MaxSpeed;
 	Speed = FMath::FInterpTo(Speed, TargetSpeed, DeltaSeconds, Accel / FMath::Max(200.f, MaxSpeed));
 	AddActorWorldRotation(FRotator(0.f, Steer * TurnRate * DeltaSeconds, 0.f));
@@ -212,9 +227,26 @@ void ARSGVesselPawn::Tick(float DeltaSeconds)
 
 	if (bPlayerControlledVessel)
 	{
-		CameraBoom->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0.f));
+		if (BaseArmLength <= 0.f) BaseArmLength = CameraBoom->TargetArmLength;
+		if (APlayerController* Keys = Cast<APlayerController>(GetController()))
+		{
+			const float Orbit = ((Keys->IsInputKeyDown(EKeys::C) || Keys->IsInputKeyDown(EKeys::Right)) ? 1.f : 0.f) - ((Keys->IsInputKeyDown(EKeys::Z) || Keys->IsInputKeyDown(EKeys::Left)) ? 1.f : 0.f);
+			CameraYaw = FRotator::NormalizeAxis(CameraYaw + Orbit * 90.f * DeltaSeconds);
+			if (Keys->IsInputKeyDown(EKeys::X)) { CameraYaw = FMath::FInterpTo(CameraYaw, 0.f, DeltaSeconds, 6.f); CameraPitch = FMath::FInterpTo(CameraPitch, -12.f, DeltaSeconds, 6.f); }
+			const float Zoom = (Keys->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1.f : 0.f) - (Keys->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1.f : 0.f);
+			if (Zoom != 0.f) CameraBoom->TargetArmLength = FMath::Clamp(CameraBoom->TargetArmLength * (1.f + Zoom * 0.1f), BaseArmLength * 0.5f, BaseArmLength * 1.6f);
+		}
+		FRotator CamRot(CameraPitch, CameraYaw, 0.f);
+		if (const ARSGFx* Fx = ARSGFx::Get(GetWorld()))
+		{
+			const float Tm = GetWorld()->GetTimeSeconds(), A = Fx->Shake * Fx->Shake * 1.2f;
+			CamRot.Pitch += FMath::PerlinNoise1D(Tm * 18.f) * A * 2.f;
+			CamRot.Yaw += FMath::PerlinNoise1D(Tm * 18.f + 50.f) * A * 2.f;
+		}
+		CameraBoom->SetRelativeRotation(CamRot);
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
+			if (bScripted) return;
 			FVector World, Dir;
 			if (PC->DeprojectMousePositionToWorld(World, Dir))
 			{

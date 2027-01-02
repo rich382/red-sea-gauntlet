@@ -167,6 +167,7 @@ void ARSGGameMode::SpawnPirateMission()
 		TargetShip->Throttle = 0.55f;
 		TargetShip->MaxSpeed = ActiveContract.TargetSpeed;
 		TargetShip->MaxHealth = TargetShip->Health = ActiveContract.TargetHp;
+		TargetShip->ConfigureDefense(ActiveContract.ThreatLevel);
 	}
 	if (PlayerSkiff)
 	{
@@ -174,6 +175,22 @@ void ARSGGameMode::SpawnPirateMission()
 		PlayerSkiff->bPlayerControlledVessel = true;
 		PlayerSkiff->SetTargetShip(TargetShip);
 		PlayerSkiff->Throttle = 0.8f;
+		PlayerSkiff->CaptureTime *= ActiveContract.CaptureTime / 12.f;
+		if (!GI()->bScreenshotRun)
+		{
+			for (int32 I = 0; I < PlayerSkiff->Stats.WingmanCount; ++I)
+			{
+				const float Side = (I % 2 == 0) ? 1.f : -1.f;
+				if (ARSGPirateSkiff* W = GetWorld()->SpawnActor<ARSGPirateSkiff>(FVector(-600.f * I, Side * (1200.f + 500.f * I), 40.f), FRotator::ZeroRotator, Params))
+				{
+					W->ConfigureAI(90.f, 4.f, 1.2f);
+					W->bWingman = true;
+					W->WingOffset = Side * (800.f + 400.f * I);
+					W->SetTargetShip(TargetShip);
+					EnemySkiffs.Add(W);
+				}
+			}
+		}
 	}
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
@@ -288,7 +305,8 @@ void ARSGGameMode::TogglePause()
 
 namespace
 {
-	const TCHAR* ShotNames[4] = { TEXT("01-captain-bridge-deck"), TEXT("02-pirate-skiff-attack"), TEXT("03-hero-cargo-ocean"), TEXT("04-combat") };
+	constexpr int32 NumShots = 7;
+	const TCHAR* ShotNames[NumShots] = { TEXT("01-captain-bridge-deck"), TEXT("02-pirate-skiff-attack"), TEXT("03-hero-cargo-ocean"), TEXT("04-combat"), TEXT("05-explosion"), TEXT("06-flares"), TEXT("07-water-cannon") };
 }
 
 void ARSGGameMode::StageShot(int32 Index)
@@ -298,6 +316,7 @@ void ARSGGameMode::StageShot(int32 Index)
 	GI()->StartCareer(Index == 1 ? ERSGRole::Pirate : ERSGRole::Captain);
 	StartMission();
 	CalloutTime = 0.f;
+	ShotStage = 0;
 	if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->ClearAll();
 
 	ARSGCaptainShip* Ship = PlayerShip ? PlayerShip.Get() : TargetShip.Get();
@@ -318,12 +337,18 @@ void ARSGGameMode::StageShot(int32 Index)
 		K->Speed = Ship->Speed;
 	};
 	if (Index == 1) Place(PlayerSkiff, FVector(-2600, 3000, 0), -6.f);
-	if (Index == 3)
+	if (Index >= 3 && Index != 5)
 	{
 		SpawnWave(3);
 		CalloutTime = 0.f;
 		const FVector Offs[3] = { FVector(2200, 2800, 0), FVector(3800, 3600, 0), FVector(200, 3400, 0) };
 		for (int32 I = 0; I < EnemySkiffs.Num() && I < 3; ++I) Place(EnemySkiffs[I], Offs[I], -8.f + I * 4.f);
+		if (Index == 6 && EnemySkiffs.Num() >= 3)
+		{
+			Place(EnemySkiffs[0], FVector(2600, -3200, 0), 5.f);
+			Place(EnemySkiffs[1], FVector(-9000, 9000, 0), 0.f);
+			Place(EnemySkiffs[2], FVector(-9500, -9000, 0), 0.f);
+		}
 	}
 
 	if (!ShotCam)
@@ -335,7 +360,7 @@ void ARSGGameMode::StageShot(int32 Index)
 	}
 	if (ShotCam)
 	{
-		ShotCam->GetCameraComponent()->SetFieldOfView(Index == 0 ? 75.f : 65.f);
+		ShotCam->GetCameraComponent()->SetFieldOfView(Index == 0 || Index == 5 ? 75.f : 65.f);
 		UpdateShotCamera();
 		PC->SetViewTarget(ShotCam);
 	}
@@ -350,14 +375,21 @@ void ARSGGameMode::UpdateShotCamera()
 	FVector CamLoc, LookAt;
 	switch (ScreenshotStep)
 	{
-	case 0: CamLoc = S + FVector(-1500, 900, 1700); LookAt = S + FVector(3000, -200, 500); break;
+	case 0: CamLoc = S + FVector(-1500, 900, 1900); LookAt = S + FVector(3000, -200, 600); break;
 	case 1:
 	{
 		const FVector K = PlayerSkiff ? FVector(PlayerSkiff->GetActorLocation().X, PlayerSkiff->GetActorLocation().Y, 0) : S;
 		CamLoc = K + FVector(-1500, 700, 420); LookAt = FMath::Lerp(K, S, 0.3f) + FVector(900, 0, 150); break;
 	}
-	case 2: CamLoc = S + FVector(5600, 4800, 900); LookAt = S + FVector(-300, 0, 700); break;
-	default: CamLoc = S + FVector(-3200, 6800, 1300); LookAt = S + FVector(1200, 1600, 300); break;
+	case 2: CamLoc = S + FVector(5600, 4800, 1100); LookAt = S + FVector(-300, 0, 700); break;
+	case 4:
+	{
+		const FVector K = EnemySkiffs.Num() > 2 && EnemySkiffs[2] ? FVector(EnemySkiffs[2]->GetActorLocation().X, EnemySkiffs[2]->GetActorLocation().Y, 0) : S;
+		CamLoc = K + FVector(-1800, 2600, 700); LookAt = K + FVector(0, 0, 450); break;
+	}
+	case 5: CamLoc = S + FVector(-8500, 2500, 1800); LookAt = S + FVector(-1500, 0, 1800); break;
+	case 6: CamLoc = S + FVector(6500, -5500, 1600); LookAt = S + FVector(2200, -1600, 300); break;
+	default: CamLoc = S + FVector(-3800, 7200, 1500); LookAt = S + FVector(600, 1400, 700); break;
 	}
 	ShotCam->SetActorLocationAndRotation(CamLoc, (LookAt - CamLoc).Rotation());
 }
@@ -373,14 +405,14 @@ void ARSGGameMode::CaptureShowcaseShot(int32 Index)
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Screenshots"));
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	const FString File = Dir / ShotNames[Index] + TEXT(".png");
-	if (AHUD* Hud = PC_Hud(GetWorld())) Hud->bShowHUD = Index < 2;
+	if (AHUD* Hud = PC_Hud(GetWorld())) Hud->bShowHUD = Index < 2 || Index == 3;
 	FScreenshotRequest::RequestScreenshot(File, true, false);
 	UE_LOG(LogTemp, Display, TEXT("RSGShot %s"), ShotNames[Index]);
 }
 
 void ARSGGameMode::TickScreenshot(float Dt)
 {
-	if (ScreenshotStep > 3)
+	if (ScreenshotStep >= NumShots)
 	{
 		ScreenshotTimer += Dt;
 		if (ScreenshotTimer > 2.f) FPlatformMisc::RequestExit(false);
@@ -401,20 +433,32 @@ void ARSGGameMode::TickScreenshot(float Dt)
 
 	ARSGFx* Fx = ARSGFx::Get(GetWorld());
 	const float Left = Settle - ScreenshotTimer;
-	if (Fx && !bShotTaken && Left < 2.5f)
+	auto Once = [&](int32 Bit, float At) { if (Left < At && !(ShotStage & Bit)) { ShotStage |= Bit; return true; } return false; };
+	if (Fx && !bShotTaken && Left < 3.f)
 	{
-		ShotFxClock -= Dt;
-		if (ShotFxClock <= 0.f)
+		const bool bThree = PlayerShip && EnemySkiffs.Num() >= 3;
+		if (ScreenshotStep == 1 && PlayerSkiff && TargetShip && Once(1, 0.3f))
+			Fx->Rocket(PlayerSkiff->HullPoint(FVector(0, 0, 180)), TargetShip->HullPoint(FVector(600, 560, 300)));
+		if (ScreenshotStep == 3 && bThree)
 		{
-			ShotFxClock = 0.13f;
+			if (Once(1, 1.3f)) PlayerShip->FireFlares();
+			if (Once(2, 0.5f)) EnemySkiffs[2]->ApplyDamage(100000.f);
+			if (Once(4, 2.6f)) Fx->Explosion(EnemySkiffs[1]->GetActorLocation() + FVector(-2500, 2500, 100), 1.f, true);
+		}
+		if (ScreenshotStep == 4 && bThree && Once(1, 0.35f)) EnemySkiffs[2]->ApplyDamage(100000.f);
+		if (ScreenshotStep == 5 && PlayerShip && Once(1, 1.5f)) PlayerShip->FireFlares();
+		if (ScreenshotStep == 6 && bThree && Once(1, 1.3f)) PlayerShip->FireWaterCannon();
+
+		ShotFxClock -= Dt;
+		if (ShotFxClock <= 0.f && Left < 2.5f)
+		{
+			ShotFxClock = 0.1f;
 			if (ScreenshotStep == 1 && PlayerSkiff) PlayerSkiff->FireAtShipFx();
-			if (ScreenshotStep == 3 && PlayerShip && EnemySkiffs.Num() >= 3)
+			if (ScreenshotStep == 3 && bThree)
 			{
 				PlayerShip->AimPoint = EnemySkiffs[0]->GetActorLocation();
 				PlayerShip->FireShotFx(EnemySkiffs[0]->GetActorLocation() + FVector(0, 0, 60), FMath::FRand() < 0.5f);
 				EnemySkiffs[FMath::RandRange(0, 1)]->FireAtShipFx();
-				if (!EnemySkiffs[2]->bDead && Left < 0.6f) EnemySkiffs[2]->ApplyDamage(100000.f);
-				if (Left < 1.1f && PlayerShip->FlaresLeft > 0 && PlayerShip->FlareCooldown <= 0.f) PlayerShip->FireFlares();
 			}
 		}
 	}

@@ -109,7 +109,7 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 		{
 			if (UExponentialHeightFogComponent* Comp = Fog->GetComponent())
 			{
-				Comp->SetFogDensity(0.004f);
+				Comp->SetFogDensity(0.003f);
 				Comp->SetFogHeightFalloff(0.08f);
 				Comp->SetStartDistance(15000.f);
 				Comp->SetFogMaxOpacity(0.85f);
@@ -157,9 +157,9 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 			PP->Settings.bOverride_VignetteIntensity = true;
 			PP->Settings.VignetteIntensity = 0.22f;
 			PP->Settings.bOverride_ColorSaturation = true;
-			PP->Settings.ColorSaturation = FVector4(1.f, 1.f, 1.f, 1.04f);
+			PP->Settings.ColorSaturation = FVector4(1.f, 1.f, 1.f, 1.1f);
 			PP->Settings.bOverride_ColorContrast = true;
-			PP->Settings.ColorContrast = FVector4(1.f, 1.f, 1.f, 1.08f);
+			PP->Settings.ColorContrast = FVector4(1.f, 1.f, 1.f, 1.1f);
 			PP->Settings.bOverride_WhiteTemp = true;
 			PP->Settings.WhiteTemp = 6500.f;
 			PP->Settings.bOverride_FilmSlope = true;
@@ -169,9 +169,9 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 			PP->Settings.bOverride_FilmShoulder = true;
 			PP->Settings.FilmShoulder = 0.26f;
 			PP->Settings.bOverride_LocalExposureHighlightContrastScale = true;
-			PP->Settings.LocalExposureHighlightContrastScale = 0.8f;
+			PP->Settings.LocalExposureHighlightContrastScale = 0.9f;
 			PP->Settings.bOverride_LocalExposureShadowContrastScale = true;
-			PP->Settings.LocalExposureShadowContrastScale = 0.75f;
+			PP->Settings.LocalExposureShadowContrastScale = 0.85f;
 		}
 	}
 

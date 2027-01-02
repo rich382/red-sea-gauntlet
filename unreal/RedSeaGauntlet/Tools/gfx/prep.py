@@ -5,6 +5,7 @@ from PIL import Image, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import glb
+import extras
 
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 CACHE = os.environ.get('RSG_CACHE', os.path.join(ROOT, 'Saved', 'GfxCache'))
@@ -41,7 +42,7 @@ def to_ue(v, fwd):
     if fwd == '+z': return np.c_[z, -x, y]
     raise ValueError(fwd)
 
-def model(k, name, fwd, origin, scale, grade=None, rough_min=0.0, metal_max=1.0, size=1024):
+def model(k, name, fwd, origin, scale, grade=None, rough_min=0.0, metal_max=1.0, size=1024, post=None):
     P, j, buf = glb.load(fetch(k))
     parts = []
     for i in sorted(P):
@@ -55,12 +56,13 @@ def model(k, name, fwd, origin, scale, grade=None, rough_min=0.0, metal_max=1.0,
         O[..., 2] = np.minimum(O[..., 2] * pbr.get('metallicFactor', 1), metal_max)
         N = arr(glb.image(j, buf, mt['normalTexture']).resize((size, size), Image.LANCZOS))
         N[..., 1] = 1 - N[..., 1]  # OpenGL -> DirectX
-        if k == 'ship' and i == 1:
-            N[..., :2] = .5 + (N[..., :2] - .5) * .3
+        if k == 'ship':
+            N[..., :2] = .5 + (N[..., :2] - .5) * (.4 if i == 1 else .7)
         save(A, 'T_%s_A' % mn); save(O, 'T_%s_O' % mn); save(N, 'T_%s_N' % mn)
         manifest['materials'][mn] = dict(kind='pbr')
         p = to_ue((m['p'] - np.array(origin)) * scale, fwd)
         parts.append((mn, dict(p=p, n=to_ue(m['n'], fwd), uv=m['uv'], f=m['f'])))
+    if post: parts = post(parts)
     emit(name, parts)
     return parts
 
@@ -75,8 +77,26 @@ def grade_ship(A, i):
     l = (A * [.3, .59, .11]).sum(-1, keepdims=True)
     red = np.clip((A[..., :1] - A[..., 1:2]) * 3, 0, 1)
     red = np.clip(red * 1.4, 0, 1)
-    paint = np.clip(l * 2.4, 0, 1.6) * (np.array([.15, .21, .32]) if i == 1 else np.array([.36, .13, .10]))
-    return A * (1 - red) * .9 + paint * red
+    paint = np.clip(l * 2.4, 0, 1.6) * (np.array([.30, .31, .30]) if i == 1 else np.array([.36, .13, .10]))
+    out = A * (1 - red) * .85 + paint * red
+    # tame the cyan bridge glazing
+    cy = np.clip((A[..., 2:3] - A[..., :1]) * 4 - .2, 0, 1)
+    return out * (1 - cy) + cy * (l * np.array([.35, .45, .55]))
+
+def pbr(mn, tex):
+    for s, t in zip('AON', tex): save(t, 'T_%s_%s' % (mn, s))
+    manifest['materials'][mn] = dict(kind='pbr')
+
+def dress_ship(parts):
+    out = []
+    for mn, m in parts:
+        if mn == 'ship1':
+            deck, shell = extras.split_hull(m)
+            out += [(mn, deck), ('livery', shell)]
+        else: out.append((mn, m))
+    pbr('livery', extras.hull_textures()); pbr('cargo', extras.container_textures())
+    out.append(('cargo', extras.cargo()))
+    return out
 
 def grade_skiff(A, i):
     return np.clip(A * 1.25 * np.array([1.04, 1.0, .94]), 0, 1)
@@ -201,11 +221,12 @@ def coast():
     a = np.asarray(Image.fromarray(H.astype(np.float32)).resize((W, Hh), Image.BILINEAR))
     s = np.asarray(Image.fromarray(N[..., 2].astype(np.float32)).resize((W, Hh), Image.BILINEAR))
     nz = np.tile(fnoise(512, 2.2, 4, 250, seed=23), (1, 4))
-    sand = np.array([.62, .54, .43]); rock = np.array([.46, .39, .32]); dark = np.array([.36, .31, .27])
+    sand = np.array([.66, .55, .40]); rock = np.array([.50, .39, .29]); dark = np.array([.38, .30, .24])
     k = np.clip((.99 - s) * 10 + nz * .2, 0, 1)[..., None]
     c = sand * (1 - k) + rock * k
     c = c * (1 - np.clip(a / 900, 0, .5)[..., None]) + dark * np.clip(a / 900, 0, .5)[..., None]
-    c = c * (1 + .07 * nz[..., None]) * (1 + .04 * np.sin(a / 18)[..., None])
+    gul = np.tile(fnoise(512, 2.0, 6, 250, aniso=.35, seed=24), (1, 4))
+    c = c * (1 + .10 * nz[..., None] + .08 * gul[..., None] * k) * (1 + .06 * np.sin(a / 22 + nz)[..., None])
     save(c, 'T_coast_A'); manifest['materials']['coast'] = dict(kind='flat', rough=.95)
 
 def cannon():
@@ -229,10 +250,10 @@ def probe():
 if __name__ == '__main__':
     probe()
     S = 70 / 127.07
-    model('ship', 'SM_Ship2', '+x', (3.1, 39.3, 13.55), S, grade_ship, rough_min=.45, metal_max=.35)
+    model('ship', 'SM_Ship2', '+x', (3.1, 39.3, 13.55), S, grade_ship, rough_min=.45, metal_max=.35, post=dress_ship)
     model('skiff', 'SM_Skiff2', '+z', (0, 0, 3.5), 7.0 / 402.4, grade_skiff, rough_min=.5)
     # pivot under the receiver, on the ground; enlarged for readability
     model('gun', 'SM_Gun2', '-x', (.3, -.38, 0), 1.25, None, rough_min=.35, size=512)
-    cannon(); coast(); water_tex(); foam_tex(); puff_tex()
+    cannon(); coast(); water_tex(); foam_tex(); save(extras.fx_atlas(), 'T_FxSheet')
     json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
     print('PREP OK')

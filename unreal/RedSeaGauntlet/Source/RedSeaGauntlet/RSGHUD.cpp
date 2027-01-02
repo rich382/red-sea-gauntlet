@@ -6,6 +6,9 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "CanvasItem.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 static void RSGRect(UCanvas* C, float X, float Y, float W, float H, const FLinearColor& Col)
 {
@@ -95,8 +98,44 @@ void ARSGHUD::DrawHUD()
 		return;
 	}
 
+	auto Status = [](const TCHAR* Name, float Cd, bool bHave) -> FString
+	{
+		if (!bHave) return FString::Printf(TEXT("%s [locked]"), Name);
+		return Cd > 0.05f ? FString::Printf(TEXT("%s %.1fs"), Name, Cd) : FString::Printf(TEXT("%s ready"), Name);
+	};
+	auto Marker = [&](const FVector& World, const FLinearColor& Col, float Pct, float Range)
+	{
+		APlayerController* PC = GetOwningPlayerController();
+		if (!PC || !PC->PlayerCameraManager) return;
+		const FVector CamL = PC->PlayerCameraManager->GetCameraLocation();
+		const FRotationMatrix M(PC->PlayerCameraManager->GetCameraRotation());
+		const FVector D = World - CamL;
+		FVector2D Sp;
+		const bool bFront = FVector::DotProduct(D, M.GetUnitAxis(EAxis::X)) > 0.f;
+		if (bFront && PC->ProjectWorldLocationToScreen(World, Sp, true) && Sp.X > 30 && Sp.X < W - 30 && Sp.Y > 30 && Sp.Y < H - 30)
+		{
+			const float X = Sp.X, Y = Sp.Y;
+			DrawLine(X - 9, Y - 12, X, Y - 2, Col, 2.f); DrawLine(X + 9, Y - 12, X, Y - 2, Col, 2.f); DrawLine(X - 9, Y - 12, X + 9, Y - 12, Col, 2.f);
+			if (Pct < 0.999f) { RSGRect(Canvas, X - 24, Y - 22, 48, 5, FLinearColor(0, 0, 0, 0.6f)); RSGRect(Canvas, X - 24, Y - 22, 48 * FMath::Clamp(Pct, 0.f, 1.f), 5, Col); }
+			Text(FString::Printf(TEXT("%.0fm"), Range / 100.f), X + 14, Y - 16, Col, Small);
+			return;
+		}
+		FVector2D Dir(FVector::DotProduct(D, M.GetUnitAxis(EAxis::Y)), -FVector::DotProduct(D, M.GetUnitAxis(EAxis::Z)));
+		if (!bFront) Dir.Y = FMath::Abs(Dir.Y) + Dir.Size() * 0.5f;
+		Dir = Dir.GetSafeNormal();
+		const float Sx = (W * 0.5f - 40.f) / FMath::Max(0.001f, (float)FMath::Abs(Dir.X)), Sy = (H * 0.5f - 40.f) / FMath::Max(0.001f, (float)FMath::Abs(Dir.Y));
+		const FVector2D P = FVector2D(W * 0.5f, H * 0.5f) + Dir * FMath::Min(Sx, Sy);
+		const FVector2D N(-Dir.Y, Dir.X), Tip = P + Dir * 14.f, A = P - Dir * 8.f + N * 10.f, B = P - Dir * 8.f - N * 10.f;
+		DrawLine(Tip.X, Tip.Y, A.X, A.Y, Col, 3.f); DrawLine(Tip.X, Tip.Y, B.X, B.Y, Col, 3.f); DrawLine(A.X, A.Y, B.X, B.Y, Col, 3.f);
+	};
+	const FLinearColor Hostile(1.f, 0.35f, 0.2f, 0.95f);
+
 	if (GI->Career.Role == ERSGRole::Captain && GM && GM->PlayerShip)
 	{
+		for (ARSGPirateSkiff* K : GM->EnemySkiffs)
+		{
+			if (K && !K->bDead) Marker(K->GetActorLocation() + FVector(0, 0, 250), Hostile, K->Health / FMath::Max(1.f, K->MaxHealth), FVector::Dist2D(K->GetActorLocation(), GM->PlayerShip->GetActorLocation()));
+		}
 		ARSGCaptainShip* Ship = GM->PlayerShip;
 		DrawPanel(24.f, 24.f, 320.f, 92.f);
 		Text(TEXT("HULL"), 36.f, 32.f, FLinearColor::White, Small);
@@ -108,12 +147,21 @@ void ARSGHUD::DrawHUD()
 		Text(FString::Printf(TEXT("DISTANCE TO PORT   %.0f m"), DistLeft), W * 0.5f - 190.f, 34.f, FLinearColor::White, Small);
 		Text(FString::Printf(TEXT("BOARDING THREAT    %.0f%%"), Ship->BoardingThreat), W * 0.5f - 190.f, 58.f, FLinearColor(1.f, 0.7f, 0.4f), Small);
 
-		DrawPanel(24.f, H - 78.f, 720.f, 54.f);
-		Text(FString::Printf(TEXT("LMB .50 cal    Q water cannon    F flares (%d)    WASD helm"), Ship->FlaresLeft), 36.f, H - 60.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		DrawBar(W * 0.5f + 60.f, 60.f, 130.f, 12.f, Ship->BoardingThreat / 100.f, FLinearColor(1.f, 0.5f, 0.2f));
+		Text(FString::Printf(TEXT("THROTTLE %.0f%%"), Ship->Throttle * 100.f), 190.f, 76.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
+		DrawPanel(24.f, H - 96.f, 760.f, 72.f);
+		Text(FString::Printf(TEXT("LMB .50 cal     %s     %s"), *Status(TEXT("Q water cannon"), Ship->WaterCooldown, Ship->Stats.WaterForce > 0.f),
+			Ship->FlaresLeft > 0 ? *Status(*FString::Printf(TEXT("F flares (%d)"), Ship->FlaresLeft), Ship->FlareCooldown, true) : TEXT("F flares (0)")), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		Text(TEXT("W/S throttle   A/D steer   Z/C or middle mouse orbit   X reset view   wheel zoom"), 36.f, H - 58.f, FLinearColor(0.6f, 0.68f, 0.74f), Small);
 	}
 	else if (GM && GM->PlayerSkiff)
 	{
 		ARSGPirateSkiff* Skiff = GM->PlayerSkiff;
+		if (GM->TargetShip) Marker(GM->TargetShip->GetActorLocation() + FVector(0, 0, 2100), Hostile, 1.f, FVector::Dist2D(Skiff->GetActorLocation(), GM->TargetShip->GetActorLocation()));
+		for (ARSGPirateSkiff* K : GM->EnemySkiffs)
+		{
+			if (K && !K->bDead) Marker(K->GetActorLocation() + FVector(0, 0, 250), FLinearColor(0.4f, 0.9f, 0.6f, 0.9f), K->Health / FMath::Max(1.f, K->MaxHealth), FVector::Dist2D(K->GetActorLocation(), Skiff->GetActorLocation()));
+		}
 		DrawPanel(24.f, 24.f, 340.f, 110.f);
 		Text(TEXT("SKIFF HULL"), 36.f, 32.f, FLinearColor::White, Small);
 		DrawBar(36.f, 54.f, 220.f, 16.f, Skiff->Health / FMath::Max(1.f, Skiff->MaxHealth), FLinearColor(0.35f, 0.8f, 0.6f));
@@ -129,8 +177,10 @@ void ARSGHUD::DrawHUD()
 			const float DistLeft = FMath::Max(0.f, GM->ActiveContract.Distance - GM->TargetShip->DistanceTravelled) / 100.f;
 			Text(FString::Printf(TEXT("TARGET ESCAPE  %.0f m"), DistLeft), W * 0.5f - 180.f, 60.f, FLinearColor::White, Small);
 		}
-		DrawPanel(24.f, H - 78.f, 640.f, 54.f);
-		Text(TEXT("LMB bow HMG    Q RPG    close alongside to board"), 36.f, H - 60.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		DrawBar(W * 0.5f + 10.f, 38.f, 170.f, 12.f, Skiff->CaptureProgress / 100.f, FLinearColor(1.f, 0.8f, 0.3f));
+		DrawPanel(24.f, H - 96.f, 760.f, 72.f);
+		Text(FString::Printf(TEXT("LMB bow HMG     %s     throttle %.0f%%     close alongside to board"), *Status(TEXT("Q RPG"), Skiff->RpgCooldown, Skiff->Stats.RpgLevel > 0), Skiff->Throttle * 100.f), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		Text(TEXT("W/S throttle   A/D steer   Z/C or middle mouse orbit   X reset view   wheel zoom"), 36.f, H - 58.f, FLinearColor(0.6f, 0.68f, 0.74f), Small);
 	}
 
 	if (GM && GM->CalloutTime > 0.f)

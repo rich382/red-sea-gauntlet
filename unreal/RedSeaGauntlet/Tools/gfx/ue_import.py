@@ -4,7 +4,7 @@ import unreal
 
 ROOT = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
 sys.path.insert(0, os.path.join(ROOT, 'Tools', 'gfx'))
-import waves
+import waves, fxshader
 SRC = os.path.join(ROOT, 'Saved', 'GfxBuild')
 DST = '/Game/Gfx'
 AT = unreal.AssetToolsHelpers.get_asset_tools()
@@ -145,23 +145,26 @@ def ocean_mat():
     g.out(g.c1(0.25), '', MP.MP_SPECULAR)
     return g.done()
 
+def fx_inputs(g, t):
+    vc = g.n('VertexColor'); s = g.sample(t, 'fx')
+    ins = {'C': (vc, ''), 'Al': (vc, 'A'), 'S': (s, 'RGB')}
+    for i in (1, 2, 3): ins['U%d' % i] = (g.n('TextureCoordinate', coordinate_index=i), '')
+    ins['SD'] = (g.n('SceneDepth'), ''); ins['PD'] = (g.n('PixelDepth'), '')
+    return ins
+
 def fx_mats():
-    t = tex('T_FxAtlas', 'fx')
-    # smoke / spray: vertex rgb = color, vertex a = opacity, uv1.x = shape (0 smoke, 1 spray), uv1.y = gain
-    g = G('M_FxSoft')
+    t = tex('T_FxSheet', 'fx')
+    g = G('M_FxSoft2')
     setp(g.m, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT, True)
     setp(g.m, 'shading_model', unreal.MaterialShadingModel.MSM_UNLIT, True); setp(g.m, 'two_sided', True)
-    vc = g.n('VertexColor'); s = g.sample(t, 'fx'); uv1 = g.n('TextureCoordinate', coordinate_index=1)
-    ins = {'C': (vc, ''), 'Al': (vc, 'A'), 'S': (s, 'RGB'), 'U': (uv1, '')}
-    g.out(g.custom('return C * U.y * (0.75 + 0.5 * S.r);', 3, ins), '', MP.MP_EMISSIVE_COLOR)
-    g.out(g.custom('return saturate(lerp(S.r, S.b, U.x) * Al);', 1, ins), '', MP.MP_OPACITY)
+    ins = fx_inputs(g, t)
+    g.out(g.custom(fxshader.SOFT + 'return col;', 3, ins), '', MP.MP_EMISSIVE_COLOR)
+    g.out(g.custom(fxshader.SOFT + 'return a;', 1, ins), '', MP.MP_OPACITY)
     g.done()
-    g = G('M_FxGlow')
+    g = G('M_FxGlow2')
     setp(g.m, 'blend_mode', unreal.BlendMode.BLEND_ADDITIVE, True)
     setp(g.m, 'shading_model', unreal.MaterialShadingModel.MSM_UNLIT, True); setp(g.m, 'two_sided', True)
-    vc = g.n('VertexColor'); s = g.sample(t, 'fx'); uv1 = g.n('TextureCoordinate', coordinate_index=1)
-    ins = {'C': (vc, ''), 'Al': (vc, 'A'), 'S': (s, 'RGB'), 'U': (uv1, '')}
-    g.out(g.custom('float k = lerp(S.g, saturate(S.r * 1.3) * (0.5 + S.b), U.x); return (C + k * k * k * 0.12) * k * Al * U.y;', 3, ins), '', MP.MP_EMISSIVE_COLOR)
+    g.out(g.custom(fxshader.GLOW, 3, fx_inputs(g, t)), '', MP.MP_EMISSIVE_COLOR)
     g.done()
 
 # ---------- meshes ----------

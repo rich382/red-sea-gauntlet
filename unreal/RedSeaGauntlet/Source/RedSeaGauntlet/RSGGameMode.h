@@ -54,6 +54,7 @@ private:
 	UPROPERTY() TObjectPtr<ACameraActor> ShotCam;
 	bool bShotTaken = false;
 	float ShotFxClock = 0.f;
+	int32 ShotStage = 0;
 	float ScreenshotTimer = 0.f;
 	int32 ScreenshotStep = 0;
 	bool bShowcaseSpawned = false;
