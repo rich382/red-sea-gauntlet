@@ -72,9 +72,9 @@ def grade_ship(A, i):
     # tone the saturated red hull down to a weathered oxide red
     l = (A * [.3, .59, .11]).sum(-1, keepdims=True)
     red = np.clip((A[..., :1] - A[..., 1:2]) * 3, 0, 1)
-    sat = 1 - .38 * red
-    out = l + (A - l) * sat
-    return out * (1 - .12 * red)
+    red = np.clip(red * 1.4, 0, 1)
+    paint = np.clip(l * 2.4, 0, 1.6) * (np.array([.20, .26, .35]) if i == 1 else np.array([.36, .13, .10]))
+    return A * (1 - red) * .9 + paint * red
 
 def grade_skiff(A, i):
     return np.clip(A * 1.25 * np.array([1.04, 1.0, .94]), 0, 1)
@@ -166,9 +166,9 @@ def puff_tex(n=256):
     g = (np.arange(n) + .5) / n * 2 - 1; X, Y = np.meshgrid(g, g); R = np.hypot(X, Y)
     nz = norm01(fnoise(n, 2.6, 3, 60, seed=8)); nz2 = norm01(fnoise(n, 2.0, 6, 100, seed=9))
     fall = np.clip(1 - R, 0, 1)
-    smoke = np.clip(fall * 1.5 - (1 - nz) * .55, 0, 1) ** 1.2 * np.clip(fall * 3, 0, 1)
+    smoke = np.clip(fall * 1.4 - (1 - nz) * .45, 0, 1) ** 1.4 * np.clip(fall * 2.5, 0, 1)
     glow = np.clip(1 - R, 0, 1) ** 2.5
-    spray = np.clip(fall * 1.6 - (1 - nz2) * .8, 0, 1) * np.clip(fall * 3, 0, 1)
+    spray = np.clip(fall * 1.3 - (1 - nz2) * .45 - (1 - nz) * .3, 0, 1) ** 1.3 * np.clip(fall * 2.5, 0, 1)
     save(np.dstack([smoke, glow, spray]), 'T_FxAtlas')
 
 # ---------- coastline ----------
@@ -177,7 +177,7 @@ def coast():
     nx, ny = 420, 90
     xs = np.linspace(-9000, 11000, nx); ys = np.linspace(3200, 9000, ny)
     X, Y = np.meshgrid(xs, ys)
-    big = fnoise(512, 3.0, 2, 200, seed=21); ridge = 1 - np.abs(fnoise(512, 3.4, 3, 90, seed=22)) / 2.5
+    big = fnoise(512, 3.0, 2, 200, seed=21); ridge = 1 - np.abs(fnoise(512, 3.6, 2, 60, seed=22)) / 2.5
     def smp(a, u, v):
         n = a.shape[0]; return a[(v * n).astype(int) % n, (u * n).astype(int) % n]
     u = (X - xs[0]) / 14000; v = (Y - ys[0]) / 14000
@@ -185,7 +185,7 @@ def coast():
     shore = .10 + .06 * smp(big, u * .7, v * 0 + .3)
     ramp = np.clip((t - shore) / .45, 0, 1)
     ends = np.clip(np.minimum(X - xs[0], xs[-1] - X) / 3500, 0, 1)
-    H = (ramp ** 1.4) * (260 + 520 * np.clip(smp(ridge, u, v), 0, 1) ** 2 + 120 * smp(big, u, v)) * ends ** 1.5 - 60
+    H = (ramp ** 1.3) * (200 + 260 * np.clip(smp(ridge, u * .8, v * .8), 0, 1) ** 1.5 + 110 * smp(big, u, v)) * ends ** 1.5 - 60
     H += np.clip((t - shore) / .12, 0, 1) * 90 * ends
     gy, gx = np.gradient(H, ys, xs)
     N = np.dstack([-gx, -gy, np.ones_like(H)]); N /= np.linalg.norm(N, axis=2, keepdims=True)
@@ -199,8 +199,8 @@ def coast():
     a = np.asarray(Image.fromarray(H.astype(np.float32)).resize((W, Hh), Image.BILINEAR))
     s = np.asarray(Image.fromarray(N[..., 2].astype(np.float32)).resize((W, Hh), Image.BILINEAR))
     nz = np.tile(fnoise(512, 2.2, 4, 250, seed=23), (1, 4))
-    sand = np.array([.72, .60, .45]); rock = np.array([.50, .36, .27]); dark = np.array([.36, .27, .22])
-    k = np.clip((.97 - s) * 6 + nz * .15, 0, 1)[..., None]
+    sand = np.array([.62, .54, .43]); rock = np.array([.46, .39, .32]); dark = np.array([.36, .31, .27])
+    k = np.clip((.99 - s) * 10 + nz * .2, 0, 1)[..., None]
     c = sand * (1 - k) + rock * k
     c = c * (1 - np.clip(a / 900, 0, .5)[..., None]) + dark * np.clip(a / 900, 0, .5)[..., None]
     c = c * (1 + .07 * nz[..., None]) * (1 + .04 * np.sin(a / 18)[..., None])

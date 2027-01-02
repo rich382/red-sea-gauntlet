@@ -172,8 +172,8 @@ void ARSGVesselPawn::ApplyDamage(float Amount)
 	}
 }
 
-void ARSGVesselPawn::InputThrottle(float V) { Throttle = FMath::Clamp(V, -1.f, 1.f); }
-void ARSGVesselPawn::InputSteer(float V) { Steer = FMath::Clamp(V, -1.f, 1.f); }
+void ARSGVesselPawn::InputThrottle(float V) { if (bScripted) return; Throttle = FMath::Clamp(V, -1.f, 1.f); }
+void ARSGVesselPawn::InputSteer(float V) { if (bScripted) return; Steer = FMath::Clamp(V, -1.f, 1.f); }
 void ARSGVesselPawn::InputLookYaw(float V) { CameraYaw += V; }
 void ARSGVesselPawn::InputLookPitch(float V) { CameraPitch = FMath::Clamp(CameraPitch + V, -55.f, 18.f); }
 

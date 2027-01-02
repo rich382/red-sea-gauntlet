@@ -76,8 +76,8 @@ void ARSGCaptainShip::TickVesselFx(float DeltaSeconds)
 	{
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
-			const FVector Out = GetActorRightVector() * (Side * 350.f) + GetActorForwardVector() * Speed * 0.8f + FVector(0, 0, 260);
-			Fx->Spray(HullPoint(FVector(2700.f, Side * 260.f, 40.f)), Out, 1.8f);
+			const FVector Out = GetActorRightVector() * (Side * 350.f) + GetActorForwardVector() * Speed * 0.9f + FVector(0, 0, 160);
+			Fx->Spray(HullPoint(FVector(2900.f, Side * 200.f, 30.f)), Out, 1.6f);
 		}
 	}
 }

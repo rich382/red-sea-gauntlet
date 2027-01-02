@@ -54,6 +54,7 @@ public:
 	float FxClock = 0.f;
 	float SinkTime = 0.f;
 	bool bOpenHull = false;
+	bool bScripted = false;
 	bool bDeathFxDone = false;
 	virtual void TickVesselFx(float DeltaSeconds) {}
 	virtual void OnVesselDestroyed() {}

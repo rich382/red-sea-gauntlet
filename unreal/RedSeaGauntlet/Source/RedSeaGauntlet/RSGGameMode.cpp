@@ -303,6 +303,7 @@ void ARSGGameMode::StageShot(int32 Index)
 	ARSGCaptainShip* Ship = PlayerShip ? PlayerShip.Get() : TargetShip.Get();
 	if (!Ship) return;
 	Ship->SetActorLocationAndRotation(FVector(0, 0, 0), FRotator::ZeroRotator);
+	Ship->bScripted = true;
 	Ship->Throttle = 0.7f;
 	Ship->Speed = Ship->MaxSpeed * 0.7f;
 	Ship->AimPoint = FVector(20000, 8000, 0);
@@ -311,16 +312,17 @@ void ARSGGameMode::StageShot(int32 Index)
 	{
 		if (!K) return;
 		K->SetActorLocationAndRotation(Ship->GetActorLocation() + Off, FRotator(0, Yaw, 0));
+		K->bScripted = true;
 		K->MaxSpeed = Ship->MaxSpeed * 0.875f;
 		K->Throttle = 0.8f;
 		K->Speed = Ship->Speed;
 	};
-	if (Index == 1) Place(PlayerSkiff, FVector(-1500, 2600, 0), -12.f);
+	if (Index == 1) Place(PlayerSkiff, FVector(-2600, 3000, 0), -6.f);
 	if (Index == 3)
 	{
 		SpawnWave(3);
 		CalloutTime = 0.f;
-		const FVector Offs[3] = { FVector(2500, 3200, 0), FVector(4200, 4200, 0), FVector(600, 4600, 0) };
+		const FVector Offs[3] = { FVector(2200, 2800, 0), FVector(3800, 3600, 0), FVector(200, 3400, 0) };
 		for (int32 I = 0; I < EnemySkiffs.Num() && I < 3; ++I) Place(EnemySkiffs[I], Offs[I], -8.f + I * 4.f);
 	}
 
@@ -348,14 +350,14 @@ void ARSGGameMode::UpdateShotCamera()
 	FVector CamLoc, LookAt;
 	switch (ScreenshotStep)
 	{
-	case 0: CamLoc = S + FVector(-1300, 350, 1750); LookAt = S + FVector(3000, 0, 200); break;
+	case 0: CamLoc = S + FVector(-1500, 900, 1700); LookAt = S + FVector(3000, -200, 500); break;
 	case 1:
 	{
 		const FVector K = PlayerSkiff ? FVector(PlayerSkiff->GetActorLocation().X, PlayerSkiff->GetActorLocation().Y, 0) : S;
-		CamLoc = K + FVector(-1100, 650, 330); LookAt = FMath::Lerp(K, S, 0.35f) + FVector(600, 0, 250); break;
+		CamLoc = K + FVector(-1500, 700, 420); LookAt = FMath::Lerp(K, S, 0.3f) + FVector(900, 0, 150); break;
 	}
-	case 2: CamLoc = S + FVector(5200, 4300, 1100); LookAt = S + FVector(-200, 0, 650); break;
-	default: CamLoc = S + FVector(-3800, 6200, 1500); LookAt = S + FVector(2200, 2200, 200); break;
+	case 2: CamLoc = S + FVector(5600, 4800, 900); LookAt = S + FVector(-300, 0, 700); break;
+	default: CamLoc = S + FVector(-3200, 6800, 1300); LookAt = S + FVector(1200, 1600, 300); break;
 	}
 	ShotCam->SetActorLocationAndRotation(CamLoc, (LookAt - CamLoc).Rotation());
 }
@@ -397,15 +399,15 @@ void ARSGGameMode::TickScreenshot(float Dt)
 		ShotFxClock -= Dt;
 		if (ShotFxClock <= 0.f)
 		{
-			ShotFxClock = 0.09f;
+			ShotFxClock = 0.13f;
 			if (ScreenshotStep == 1 && PlayerSkiff) PlayerSkiff->FireAtShipFx();
 			if (ScreenshotStep == 3 && PlayerShip && EnemySkiffs.Num() >= 3)
 			{
 				PlayerShip->AimPoint = EnemySkiffs[0]->GetActorLocation();
 				PlayerShip->FireShotFx(EnemySkiffs[0]->GetActorLocation() + FVector(0, 0, 60), FMath::FRand() < 0.5f);
 				EnemySkiffs[FMath::RandRange(0, 1)]->FireAtShipFx();
-				if (!EnemySkiffs[2]->bDead && Left < 0.45f) EnemySkiffs[2]->ApplyDamage(100000.f);
-				if (Left < 2.4f && Left > 2.2f && PlayerShip->FlaresLeft > 0 && PlayerShip->FlareCooldown <= 0.f) PlayerShip->FireFlares();
+				if (!EnemySkiffs[2]->bDead && Left < 0.6f) EnemySkiffs[2]->ApplyDamage(100000.f);
+				if (Left < 1.6f && PlayerShip->FlaresLeft > 0 && PlayerShip->FlareCooldown <= 0.f) PlayerShip->FireFlares();
 			}
 		}
 	}

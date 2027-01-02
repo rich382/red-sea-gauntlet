@@ -109,12 +109,12 @@ ARSGOceanActor* URSGWorldSetup::EnsureMaritimeWorld(UWorld* World)
 		{
 			if (UExponentialHeightFogComponent* Comp = Fog->GetComponent())
 			{
-				Comp->SetFogDensity(0.006f);
+				Comp->SetFogDensity(0.004f);
 				Comp->SetFogHeightFalloff(0.08f);
 				Comp->SetStartDistance(15000.f);
 				Comp->SetFogMaxOpacity(0.85f);
 				// Sky atmosphere supplies the fog colour; keep a faint warm dust tint.
-				Comp->SetFogInscatteringColor(FLinearColor(0.10f, 0.08f, 0.06f));
+				Comp->SetFogInscatteringColor(FLinearColor(0.03f, 0.03f, 0.03f));
 				Comp->SetVolumetricFog(false);
 			}
 		}

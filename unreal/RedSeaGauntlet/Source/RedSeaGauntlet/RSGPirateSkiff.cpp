@@ -81,9 +81,9 @@ void ARSGPirateSkiff::TickVesselFx(float DeltaSeconds)
 	const FVector Fwd = GetActorForwardVector(), Right = GetActorRightVector();
 	for (int32 Side = -1; Side <= 1; Side += 2)
 	{
-		Fx->Spray(HullPoint(FVector(120.f, Side * 130.f, 10.f)), Fwd * Speed * 0.55f + Right * (Side * 380.f * Sp) + FVector(0, 0, 260.f * Sp), 0.8f);
+		Fx->Spray(HullPoint(FVector(120.f, Side * 130.f, 10.f)), Fwd * Speed * 0.55f + Right * (Side * 420.f * Sp) + FVector(0, 0, 180.f * Sp), 0.6f);
 	}
-	Fx->Spray(HullPoint(FVector(-340.f, 0.f, 10.f)), Fwd * Speed * 0.2f + FVector(0, 0, 320.f * Sp), 0.9f);
+	Fx->Spray(HullPoint(FVector(-340.f, 0.f, 10.f)), Fwd * Speed * 0.2f + FVector(0, 0, 200.f * Sp), 0.7f);
 }
 
 void ARSGPirateSkiff::OnVesselDestroyed()
@@ -91,7 +91,7 @@ void ARSGPirateSkiff::OnVesselDestroyed()
 	if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
 	{
 		Fx->Explosion(GetActorLocation() + FVector(0, 0, 100), 1.f);
-		Fx->Splash(GetActorLocation(), 2.5f);
+		Fx->Splash(GetActorLocation(), 2.f);
 	}
 }
 
@@ -101,9 +101,9 @@ void ARSGPirateSkiff::FireAtShipFx()
 	if (!Fx || !TargetShip.IsValid()) return;
 	const FVector Local = TargetShip->GetActorTransform().InverseTransformPosition(GetActorLocation());
 	const float Side = Local.Y >= 0.f ? 1.f : -1.f;
-	const bool bHit = FMath::FRand() < 0.65f;
+	const bool bHit = FMath::FRand() < 0.8f;
 	const FVector Target = TargetShip->HullPoint(FVector(FMath::Clamp((float)Local.X, -2200.f, 2200.f) + FMath::FRandRange(-700.f, 700.f),
-		Side * (bHit ? 530.f : FMath::FRandRange(700.f, 1400.f)), bHit ? FMath::FRandRange(80.f, 380.f) : 0.f));
+		Side * (bHit ? 530.f : FMath::FRandRange(800.f, 1500.f)), bHit ? FMath::FRandRange(80.f, 380.f) : 0.f));
 	const FVector Muzzle = HullPoint(FVector(270.f, 0.f, 80.f));
 	Fx->Tracer(Muzzle, Target, bHit, 1.f);
 }

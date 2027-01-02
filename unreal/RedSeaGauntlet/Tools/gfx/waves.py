@@ -4,12 +4,12 @@ import math, random
 def table():
     r = random.Random(5)
     out = []
-    L = 7000.0
+    L = 5200.0
     for i in range(12):
-        spread = 18 + i * 7
+        spread = 30 + i * 9
         ang = math.radians(35 + r.uniform(-spread, spread))
         k = 2 * math.pi / L
-        steep = (0.030 if i < 4 else 0.045) + 0.006 * (i % 3)       # k*A
+        steep = (0.030 if i < 4 else 0.042) + 0.006 * (i % 3)       # k*A
         A = steep / k
         w = math.sqrt(981 * k)
         out.append((math.cos(ang), math.sin(ang), k, A, w, r.uniform(0, 6.28)))
@@ -61,11 +61,11 @@ float2 u2 = mul(R2, p) / 430.0 + float2(0.060, 0.035) * T;
 float3 s0 = Texture2DSample(Slope, SlopeSampler, u0).xyz;
 float3 s1 = Texture2DSample(Slope, SlopeSampler, u1).xyz;
 float3 s2 = Texture2DSample(Slope, SlopeSampler, u2).xyz;
-float2 d0 = (s0.xy * 2 - 1) * 0.30 * (0.35 + 0.65 * midF);
+float2 d0 = (s0.xy * 2 - 1) * 0.24 * (0.35 + 0.65 * midF);
 float2 d1 = mul((s1.xy * 2 - 1), R1) * 0.34 * (0.25 + 0.75 * midF);
 float2 d2 = mul((s2.xy * 2 - 1), R2) * 0.26 * nearF;
-float gust = 0.65 + 0.7 * macro;
-float2 slope = g * 1.6 + (d0 + d1 + d2) * gust;
+float gust = 0.8 + 0.4 * macro;
+float2 slope = g * 1.1 + (d0 + d1 + d2) * gust;
 
 // vessel interaction
 float vfoam = 0; float aer = 0; float cut = 1;
@@ -80,10 +80,10 @@ for (int i = 0; i < %d; i++) {
   float nx = lx / hl;
   float taper = nx > 0.3 ? sqrt(saturate(1 - (nx - 0.3) / 0.7 * (nx - 0.3) / 0.7)) : (nx < -0.8 ? lerp(1.0, 0.7, saturate((-nx - 0.8) / 0.2)) : 1.0);
   float edge = max(ly - hw * taper, abs(lx) - hl);
-  float band = hw * 0.35 + 60;
+  float band = hw * 0.45 + 70;
   float bow = saturate(nx * 0.8 + 0.4);
   float contact = saturate(1 - edge / (band * (0.6 + 1.6 * sp * (0.4 + bow))));
-  contact *= 0.4 + 0.55 * sp;
+  contact *= 0.5 + 0.6 * sp;
   float back = max(0, -lx - hl * 0.6);
   float along = saturate(1 - back / wakeLen);
   float core = saturate(1 - ly / (hw * 0.8 + back * 0.08)) * along * along * saturate((-hl * 0.5 - lx) / (hl * 0.5));
@@ -104,22 +104,22 @@ float3 N = normalize(float3(-slope, 1));
 float3 fA = Texture2DSample(Foam, FoamSampler, mul(R1, p) / 900.0 + float2(0.004, 0.002) * T).xyz;
 float3 fB = Texture2DSample(Foam, FoamSampler, p / 2600.0 - float2(0.002, 0.003) * T).xyz;
 float pat = fA.x * 0.55 + fB.x * 0.45;
-float crest = saturate((h - 55) / 50) * saturate(macro2 * 2.2 - 0.9) * (0.5 + s0.z);
+float crest = saturate((h - 48) / 40) * saturate(macro2 * 2.2 - 0.9) * (0.5 + s0.z);
 float amt = saturate(max(crest * 0.6, vfoam));
 float foam = smoothstep(0.92 - amt * 0.85, 1.18 - amt * 0.8, pat * 0.85 + fA.y * 0.2) * saturate(amt * 4);
 foam *= 1 - saturate((dist - 40000) / 80000) * 0.7;
 
-float crestL = saturate(h / 70 * 0.5 + 0.5);
-float3 deep = float3(0.004, 0.030, 0.060);
-float3 teal = float3(0.010, 0.110, 0.130);
-float3 col = lerp(deep, teal, saturate(crestL * 0.45 * gust + aer * 0.5));
-col = lerp(col, float3(0.02, 0.20, 0.22), aer * 0.3);
+float crestL = saturate(h / 55 * 0.5 + 0.5);
+float3 deep = float3(0.003, 0.018, 0.040);
+float3 teal = float3(0.006, 0.050, 0.070);
+float3 col = lerp(deep, teal, saturate(crestL * crestL * 0.6 + aer * 0.6));
+col = lerp(col, float3(0.015, 0.11, 0.13), aer * 0.45);
 float back2 = pow(saturate(dot(normalize(float3(V.xy, 0.0001)), -normalize(float3(Ls.xy, 0.0001))) * 0.5 + 0.5), 4);
 float sss = back2 * crestL * crestL * saturate(dot(N.xy, V.xy) * 4 + 0.5);
-float3 emis = float3(0.010, 0.085, 0.080) * sss * 1.6 + float3(0.002, 0.012, 0.020) * (0.6 + aer * 2);
+float3 emis = float3(0.006, 0.045, 0.050) * sss + float3(0.001, 0.006, 0.012) * (0.6 + aer * 1.5);
 float3 baseC = lerp(col, float3(0.85, 0.88, 0.90), foam);
 emis *= 1 - foam;
-float rough = lerp(lerp(0.07, 0.16, saturate(dist / 150000.0)) + (macro - 0.5) * 0.04, 0.7, foam);
+float rough = lerp(lerp(0.09, 0.2, saturate(dist / 120000.0)), 0.7, foam);
 N = normalize(lerp(N, float3(0, 0, 1), foam * 0.5));
 ''' % NV
 
