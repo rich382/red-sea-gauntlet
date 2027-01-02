@@ -3,4 +3,5 @@ dist/
 screenshots/
 .DS_Store
 blender/__pycache__/
+blender/textures/
 *.pyc

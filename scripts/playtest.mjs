@@ -2,18 +2,26 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const URL = process.argv[2] || 'http://127.0.0.1:4175/';
 const PORT = 9231;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOT_DIR = path.join(ROOT, 'screenshots');
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+const CHROME = process.env.CHROME_PATH || (process.platform === 'win32'
+  ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  : '/usr/bin/google-chrome');
 
-const chrome = spawn('/usr/bin/google-chrome', [
+const chrome = spawn(CHROME, [
   '--headless=new',
   '--no-sandbox',
-  '--disable-gpu-sandbox',
-  '--use-gl=angle',
-  '--use-angle=swiftshader',
-  '--enable-webgl',
   '--ignore-gpu-blocklist',
+  '--enable-webgl',
+  '--enable-gpu-rasterization',
+  '--use-gl=angle',
+  '--use-angle=d3d11',
   '--window-size=1280,720',
   '--remote-debugging-port=' + PORT,
   'about:blank'
@@ -119,7 +127,7 @@ async function snap(filename) {
     if (gl) gl.finish();
   })()`);
   const shot = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
-  fs.writeFileSync('/workspace/red-sea-gauntlet/screenshots/' + filename, Buffer.from(shot.data, 'base64'));
+  fs.writeFileSync(path.join(SHOT_DIR, filename), Buffer.from(shot.data, 'base64'));
   const blackFraction = await evalJs('(async () => {' +
     'const img = new Image(); img.src = ' + JSON.stringify('data:image/png;base64,' + shot.data) + ';' +
     'await img.decode();' +

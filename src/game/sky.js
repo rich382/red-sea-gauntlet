@@ -63,17 +63,58 @@ const CLOUD_FRAG = /* glsl */ `
     float density = n1 * 0.68 + n2 * 0.32;
 
     float threshold = 1.0 - uCoverage;
-    float cloud = smoothstep(threshold, threshold + 0.34, density);
-    float horizonFade = smoothstep(0.02, 0.24, dir.y);
-    float alpha = cloud * horizonFade * (uIsNight > 0.5 ? 0.55 : 0.86);
+    float cloud = smoothstep(threshold, threshold + 0.18, density);
+    float horizonFade = smoothstep(0.04, 0.22, dir.y);
+    float alpha = cloud * horizonFade * (uIsNight > 0.5 ? 0.58 : 0.88);
 
     // Sunlit silver-lining on edges facing sun
     float sunAlign = max(dot(dir, normalize(uSunDir)), 0.0);
-    float rim = pow(sunAlign, 5.0) * 0.55 + (1.0 - cloud) * 0.25;
-    vec3 col = mix(uCloudShadow, uCloudLight, clamp(0.32 + rim + n2 * 0.35, 0.0, 1.0));
+    float rim = pow(sunAlign, 4.0) * 0.62 + (1.0 - cloud) * 0.18;
+    vec3 col = mix(uCloudShadow, uCloudLight, clamp(0.38 + rim + n2 * 0.40, 0.0, 1.0));
 
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const MARITIME_SKY_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const MARITIME_SKY_FRAG = /* glsl */ `
+  uniform vec3 uSunDir;
+  uniform vec3 uZenith;
+  uniform vec3 uHorizon;
+  uniform vec3 uSunColor;
+  uniform float uNight;
+  varying vec3 vDir;
+
+  void main() {
+    vec3 dir = normalize(vDir);
+    float h = clamp(dir.y, 0.0, 1.0);
+    // Keep the dome maritime blue; gold belongs only on the skyline.
+    float horizonBand = pow(1.0 - h, 16.0);
+    vec3 col = mix(uZenith, uHorizon, horizonBand);
+
+    vec3 sunFlat = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + vec3(1e-4));
+    vec3 dirFlat = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-4));
+    float sunSide = pow(max(dot(dirFlat, sunFlat), 0.0), 4.2);
+    float sunBand = pow(1.0 - h, 11.0);
+    col = mix(col, uSunColor, sunBand * sunSide * (uNight > 0.5 ? 0.0 : 0.22));
+
+    float sun = max(dot(dir, normalize(uSunDir)), 0.0);
+    float glow = pow(sun, 28.0) * 0.10 + pow(sun, 80.0) * 0.36;
+    float disk = smoothstep(0.9994, 0.99985, sun);
+    col += uSunColor * glow * (uNight > 0.5 ? 0.35 : 0.85);
+    col += vec3(1.0, 0.96, 0.88) * disk * (uNight > 0.5 ? 0.8 : 1.8);
+
+    // Keep luminance in a filmic range so bloom never washes the sky to white.
+    col = min(col, vec3(1.35));
+    gl_FragColor = vec4(col, 1.0);
   }
 `;
 
@@ -120,7 +161,26 @@ function createCoastalHorizon() {
 export function createSkyAndLighting(scene, renderer, weatherPreset) {
   const sky = new Sky();
   sky.scale.setScalar(1800);
+  sky.visible = false;
   scene.add(sky);
+
+  const maritimeSkyMat = new THREE.ShaderMaterial({
+    vertexShader: MARITIME_SKY_VERT,
+    fragmentShader: MARITIME_SKY_FRAG,
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      uSunDir: { value: new THREE.Vector3(...getSunDirectionFromPreset(weatherPreset)) },
+      uZenith: { value: new THREE.Color(weatherPreset.skyTop) },
+      uHorizon: { value: new THREE.Color(weatherPreset.skyHorizon) },
+      uSunColor: { value: new THREE.Color(weatherPreset.sunColor) },
+      uNight: { value: weatherPreset.isNight ? 1.0 : 0.0 }
+    }
+  });
+  const maritimeSky = new THREE.Mesh(new THREE.SphereGeometry(1680, 32, 20), maritimeSkyMat);
+  maritimeSky.frustumCulled = false;
+  maritimeSky.renderOrder = -2;
+  scene.add(maritimeSky);
 
   // Night star dome (visible only during Moonlit Night Raid)
   const starCount = 450;
@@ -170,9 +230,9 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 2048;
   sunLight.shadow.mapSize.height = 2048;
-  sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 360;
-  const d = 110;
+  sunLight.shadow.camera.near = 8;
+  sunLight.shadow.camera.far = 280;
+  const d = 48;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
@@ -187,6 +247,12 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
     weatherPreset.hemiIntensity
   );
   scene.add(hemiLight);
+
+  // Soft fill from the shadow side so stern plates and boot-top paint stay readable.
+  const fillLight = new THREE.DirectionalLight(0xd5e6f4, 0.72);
+  fillLight.castShadow = false;
+  scene.add(fillLight);
+  scene.add(fillLight.target);
 
   // PMREM generator for genuine PBR metallic/glass reflections
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -206,6 +272,12 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
     u['mieDirectionalG'].value = preset.mieDirectionalG;
     u['sunPosition'].value.copy(sunDirVec);
 
+    maritimeSkyMat.uniforms.uSunDir.value.copy(sunDirVec);
+    maritimeSkyMat.uniforms.uZenith.value.setHex(preset.skyTop);
+    maritimeSkyMat.uniforms.uHorizon.value.setHex(preset.skyHorizon);
+    maritimeSkyMat.uniforms.uSunColor.value.setHex(preset.sunColor);
+    maritimeSkyMat.uniforms.uNight.value = preset.isNight ? 1.0 : 0.0;
+
     stars.visible = !!preset.isNight;
 
     cloudMat.uniforms.uSunDir.value.copy(sunDirVec);
@@ -218,20 +290,19 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
     sunLight.intensity = preset.sunIntensity;
     hemiLight.color.setHex(preset.hemiSky);
     hemiLight.groundColor.setHex(preset.hemiGround);
-    hemiLight.intensity = preset.hemiIntensity;
+    hemiLight.intensity = (preset.hemiIntensity || 1.0) * 0.96;
+    fillLight.color.setHex(preset.isNight ? 0x6f88aa : 0xc5d8ea);
+    fillLight.intensity = preset.isNight ? 0.28 : 0.52;
 
-    renderer.toneMappingExposure = preset.exposure || 1.06;
+    renderer.toneMappingExposure = preset.exposure || 0.74;
     scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);
 
-    // Rebuild PMREM environment map from the physical sky
+    // Rebuild PMREM environment map from the graded maritime sky
     const envScene = new THREE.Scene();
-    const envSky = new Sky();
-    envSky.scale.setScalar(100);
-    envSky.material.uniforms['turbidity'].value = preset.turbidity;
-    envSky.material.uniforms['rayleigh'].value = preset.rayleigh;
-    envSky.material.uniforms['mieCoefficient'].value = preset.mieCoefficient;
-    envSky.material.uniforms['mieDirectionalG'].value = preset.mieDirectionalG;
-    envSky.material.uniforms['sunPosition'].value.copy(sunDirVec);
+    const envSky = new THREE.Mesh(
+      new THREE.SphereGeometry(80, 24, 16),
+      maritimeSkyMat
+    );
     envScene.add(envSky);
 
     if (envRT) envRT.dispose();
@@ -251,11 +322,18 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
     update(time, focusPos) {
       cloudMat.uniforms.uTime.value = time;
       sky.position.copy(focusPos);
+      maritimeSky.position.copy(focusPos);
       cloudDome.position.copy(focusPos);
       stars.position.copy(focusPos);
       coast.position.z = focusPos.z;
       sunLight.position.copy(focusPos).addScaledVector(sunDirVec, 170);
       sunLight.target.position.copy(focusPos);
+      fillLight.position.set(
+        focusPos.x - sunDirVec.x * 90,
+        focusPos.y + 48,
+        focusPos.z - sunDirVec.z * 90
+      );
+      fillLight.target.position.copy(focusPos);
     }
   };
 }

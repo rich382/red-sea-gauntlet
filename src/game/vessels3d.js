@@ -11,7 +11,8 @@ import {
   getDeckMaterial,
   getPangaHullMaterial,
   getBridgeGlassMaterial,
-  getWakeTexture
+  getWakeTexture,
+  getBowFoamTexture
 } from './textures.js';
 import { cloneModel, isModelReady, tintSkiffHull } from './models.js';
 
@@ -306,21 +307,180 @@ function createPerimeterStrip(stations, { height = 0.75, width = 0.30, sink = 0.
   return geo;
 }
 
-function createWakeRibbon(width, length, zStart) {
-  const geo = new THREE.PlaneGeometry(width, length, 4, 10);
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(0, 0.08, zStart - length / 2);
+const WAKE_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  void main() {
+    vUv = uv;
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vWorldPos = world.xyz;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+const WAKE_FRAG = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform float uScroll;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+
+  void main() {
+    float edge = smoothstep(0.0, 0.50, vUv.x) * smoothstep(1.0, 0.50, vUv.x);
+    float head = smoothstep(0.0, 0.22, vUv.y);
+    float tail = 1.0 - smoothstep(0.18, 1.0, vUv.y);
+    vec2 foamUv = vec2(vUv.x, vUv.y * 2.8 - uScroll);
+    vec4 foam = texture2D(uMap, foamUv);
+    float breakup = smoothstep(0.08, 0.62, foam.a);
+    float camDist = distance(cameraPosition, vWorldPos);
+    float nearFade = smoothstep(2.4, 8.5, camDist);
+    float alpha = edge * head * tail * breakup * foam.a * uOpacity * nearFade;
+    if (alpha < 0.012) discard;
+    vec3 col = mix(vec3(0.72, 0.84, 0.90), vec3(0.93, 0.97, 1.0), foam.a);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const BOW_FRAG = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform float uScroll;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float radial = 1.0 - smoothstep(0.18, 0.98, length(p * vec2(1.0, 1.35)));
+    float bow = smoothstep(-0.15, 0.55, p.y);
+    vec4 foam = texture2D(uMap, vec2(vUv.x, vUv.y + uScroll * 0.15));
+    float camDist = distance(cameraPosition, vWorldPos);
+    float nearFade = smoothstep(2.2, 7.5, camDist);
+    float alpha = radial * bow * (0.22 + 0.78 * foam.a) * 0.42 * nearFade;
+    if (alpha < 0.012) discard;
+    gl_FragColor = vec4(vec3(0.90, 0.96, 0.99), alpha);
+  }
+`;
+
+function createWakeRibbon(width, length, zStart, waterY = 0.06) {
+  const segments = 36;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const z = zStart - t * length;
+    const half = width * (0.045 + 0.34 * Math.pow(t, 0.82));
+    positions.push(-half, waterY, z, 0, waterY + 0.01, z, half, waterY, z);
+    uvs.push(0, t, 0.5, t, 1, t);
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = i * 3;
+    indices.push(a, a + 3, a + 1, a + 1, a + 3, a + 4);
+    indices.push(a + 1, a + 4, a + 2, a + 2, a + 4, a + 5);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   const tex = getWakeTexture().clone();
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
-  const mat = new THREE.MeshBasicMaterial({
-    map: tex,
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex },
+      uScroll: { value: 0 },
+      uOpacity: { value: 0.50 }
+    },
+    vertexShader: WAKE_VERT,
+    fragmentShader: WAKE_FRAG,
     transparent: true,
-    opacity: 0.84,
-    depthWrite: false
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 2;
-  return { mesh, tex };
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = () => {
+    mat.uniforms.uScroll.value = tex.offset.y;
+  };
+  return { mesh, tex, waterY };
+}
+
+function createBowFoam(width, zBow, waterY = 0.05) {
+  const geo = new THREE.CircleGeometry(1, 36);
+  geo.rotateX(-Math.PI / 2);
+  const tex = getBowFoamTexture();
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex },
+      uScroll: { value: 0 }
+    },
+    vertexShader: WAKE_VERT,
+    fragmentShader: BOW_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, waterY + 0.02, zBow);
+  mesh.scale.set(width * 0.62, 1, width * 0.34);
+  mesh.renderOrder = 2;
+  mesh.frustumCulled = false;
+  mesh.userData.waterY = waterY + 0.02;
+  mesh.onBeforeRender = () => {
+    mat.uniforms.uScroll.value += 0.002;
+  };
+  return mesh;
+}
+
+export function seatWakeOnWater(model, waveY) {
+  if (!model?.root) return;
+  const rootY = model.root.position.y;
+  if (model.wake) {
+    model.wake.mesh.position.y = waveY + 0.16 - rootY - model.wake.waterY;
+  }
+  if (model.bowFoam) {
+    const base = model.bowFoam.userData.waterY ?? model.bowFoam.position.y;
+    model.bowFoam.position.y = waveY + 0.18 - rootY;
+    model.bowFoam.userData.waterY = base;
+  }
+}
+
+function createContactShadow(radiusX, radiusZ, waterY = 0.03) {
+  const geo = new THREE.CircleGeometry(1, 40);
+  geo.rotateX(-Math.PI / 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(1, 8, 14, 0.62)');
+  grad.addColorStop(0.42, 'rgba(1, 8, 14, 0.28)');
+  grad.addColorStop(0.78, 'rgba(1, 8, 14, 0.08)');
+  grad.addColorStop(1, 'rgba(1, 8, 14, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 0.64,
+    depthWrite: false,
+    toneMapped: false
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.scale.set(radiusX, 1, radiusZ);
+  mesh.position.y = waterY + 0.015;
+  mesh.renderOrder = 1;
+  return mesh;
 }
 
 function createCrewFigure(vestColor = 0x1e2730, skinColor = 0x8d6245, hasRifle = false, hasHelmet = false) {
@@ -808,8 +968,10 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
     }
   }
 
-  const wake = createWakeRibbon(24, 62, -18.8);
-  root.add(wake.mesh);
+  const wake = createWakeRibbon(22, 54, -19.4, 0.82);
+  const bowFoam = createBowFoam(8.4, 23.6, 0.82);
+  const contact = createContactShadow(7.2, 21.5, 0.80);
+  root.add(wake.mesh, bowFoam, contact);
   root.scale.setScalar(scale);
 
   return {
@@ -820,6 +982,8 @@ export function createCargoShip(upgrades = {}, isNight = false, scale = 1.0) {
     lradRing,
     searchlights,
     wake,
+    bowFoam,
+    contact,
     funnelOffset: new THREE.Vector3(0, 15.6 * scale, -16.8 * scale),
     length: 46 * scale,
     beam: 12.6 * scale
@@ -954,8 +1118,10 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
     root.add(ladder);
   }
 
-  const wake = createWakeRibbon(6.8, 22, -3.7);
-  root.add(wake.mesh);
+  const wake = createWakeRibbon(5.6, 16.5, -3.85, 0.46);
+  const bowFoam = createBowFoam(2.15, 4.15, 0.46);
+  const contact = createContactShadow(1.55, 4.1, 0.44);
+  root.add(wake.mesh, bowFoam, contact);
 
   // Archetype silhouettes so raiders, rushers, RPG gunboats, heavies and escorts read at a glance.
   if (variant === 'rusher') {
@@ -992,7 +1158,7 @@ export function createPirateSkiff(upgrades = {}, variant = 'enemy') {
     root.add(band);
   }
 
-  return { root, gunPivot: visualGun, wake };
+  return { root, gunPivot: visualGun, wake, bowFoam, contact };
 }
 
 export function createDestinationPort(distanceZ) {

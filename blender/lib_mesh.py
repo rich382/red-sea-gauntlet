@@ -9,13 +9,24 @@ from mathutils import Vector
 import bpy
 import bmesh
 
+from lib_textures import generate_all
+
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MODELS_DIR = os.path.join(ROOT, "public", "models")
 PREVIEW_DIR = os.path.join(ROOT, "blender", "previews")
+TEXTURES = {}
+
+
+def ensure_textures():
+    global TEXTURES
+    if not TEXTURES:
+        TEXTURES = generate_all()
+    return TEXTURES
 
 
 def reset_scene():
+    ensure_textures()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.unit_settings.system = "METRIC"
@@ -62,6 +73,75 @@ def make_material(name, color, metallic=0.0, roughness=0.5, emission=None, emiss
             bsdf.inputs["Alpha"].default_value = alpha
         if "Transmission Weight" in bsdf.inputs:
             bsdf.inputs["Transmission Weight"].default_value = 0.72
+    return mat
+
+
+def _load_image(path, non_color=False):
+    img = bpy.data.images.load(path, check_existing=True)
+    img.colorspace_settings.name = "Non-Color" if non_color else "sRGB"
+    return img
+
+
+def _gltf_occlusion_group():
+    name = "glTF Material Output"
+    group = bpy.data.node_groups.get(name)
+    if group:
+        return group
+    group = bpy.data.node_groups.new(name, "ShaderNodeTree")
+    group.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return group
+
+
+def make_pbr_material(name, texture_key, metallic=0.4, roughness=0.5, emission=None, emission_strength=0.0):
+    """Principled PBR material with embedded albedo, normal and ORM maps."""
+    ensure_textures()
+    maps = TEXTURES[texture_key]
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.location = (0, 0)
+    out.location = (320, 0)
+    nt.links.new(bsdf.outputs[0], out.inputs[0])
+
+    albedo = nt.nodes.new("ShaderNodeTexImage")
+    albedo.image = _load_image(maps["albedo"], False)
+    albedo.location = (-620, 220)
+    nt.links.new(albedo.outputs["Color"], bsdf.inputs["Base Color"])
+
+    ntex = nt.nodes.new("ShaderNodeTexImage")
+    ntex.image = _load_image(maps["normal"], True)
+    ntex.location = (-620, -40)
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.location = (-300, -40)
+    nmap.inputs["Strength"].default_value = 1.15
+    nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+    orm = nt.nodes.new("ShaderNodeTexImage")
+    orm.image = _load_image(maps["orm"], True)
+    orm.location = (-620, -280)
+    sep = nt.nodes.new("ShaderNodeSeparateColor")
+    sep.location = (-300, -280)
+    nt.links.new(orm.outputs["Color"], sep.inputs["Color"])
+    nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+    nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+    occ = nt.nodes.new("ShaderNodeGroup")
+    occ.node_tree = _gltf_occlusion_group()
+    occ.location = (0, -280)
+    nt.links.new(sep.outputs["Red"], occ.inputs["Occlusion"])
+
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    if emission is not None:
+        if "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = (emission[0], emission[1], emission[2], 1.0)
+        if "Emission Strength" in bsdf.inputs:
+            bsdf.inputs["Emission Strength"].default_value = emission_strength
+    mat["texture_key"] = texture_key
     return mat
 
 
@@ -149,6 +229,72 @@ def unwrap(obj):
     obj.select_set(False)
 
 
+def unwrap_hull_by_height(obj, u_repeat=3.0):
+    """Side-aware hull UVs. V follows height so the boot-top stays horizontal.
+    Port and starboard use separate U islands so painted names read correctly
+    from outside, and the stern/bow caps sample a blank strip."""
+    mesh = obj.data
+    if not mesh.uv_layers:
+        mesh.uv_layers.new(name="UVMap")
+    uv_layer = mesh.uv_layers.active.data
+    xs = [v.co.x for v in mesh.vertices]
+    ys = [v.co.y for v in mesh.vertices]
+    zs = [v.co.z for v in mesh.vertices]
+    xmin, xmax = min(xs), max(xs)
+    ymin, ymax = min(ys), max(ys)
+    zmin, zmax = min(zs), max(zs)
+    dx = max(1e-5, xmax - xmin)
+    dy = max(1e-5, ymax - ymin)
+    dz = max(1e-5, zmax - zmin)
+    for poly in mesh.polygons:
+        n = poly.normal
+        center = Vector((0.0, 0.0, 0.0))
+        for vi in poly.vertices:
+            center += mesh.vertices[vi].co
+        center /= max(1, len(poly.vertices))
+        end_cap = abs(n.y) > 0.86 and (center.y < ymin + dy * 0.06 or center.y > ymax - dy * 0.06)
+        for li in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[li].vertex_index].co
+            along = (co.y - ymin) / dy
+            if end_cap:
+                u = 0.972 + ((co.x - xmin) / dx) * 0.024
+            elif u_repeat <= 1.01:
+                # Cargo hull texture is painted as port | starboard islands.
+                side_u = along * 0.46
+                u = (0.52 + side_u) if n.x >= 0.0 else (0.02 + side_u)
+            else:
+                u = along * u_repeat
+            v = (co.z - zmin) / dz
+            uv_layer[li].uv = (u, v)
+
+
+def unwrap_cube(obj, scale=1.0):
+    mesh = obj.data
+    if not mesh.uv_layers:
+        mesh.uv_layers.new(name="UVMap")
+    uv_layer = mesh.uv_layers.active.data
+    xs = [v.co.x for v in mesh.vertices] or [0.0]
+    ys = [v.co.y for v in mesh.vertices] or [0.0]
+    zs = [v.co.z for v in mesh.vertices] or [0.0]
+    xmin, xmax = min(xs), max(xs)
+    ymin, ymax = min(ys), max(ys)
+    zmin, zmax = min(zs), max(zs)
+    dx = max(1e-5, xmax - xmin)
+    dy = max(1e-5, ymax - ymin)
+    dz = max(1e-5, zmax - zmin)
+    for poly in mesh.polygons:
+        n = poly.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for li in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[li].vertex_index].co
+            if az >= ax and az >= ay:
+                uv_layer[li].uv = ((co.x - xmin) / dx * scale, (co.y - ymin) / dy * scale)
+            elif ax >= ay:
+                uv_layer[li].uv = ((co.y - ymin) / dy * scale, (co.z - zmin) / dz * scale)
+            else:
+                uv_layer[li].uv = ((co.x - xmin) / dx * scale, (co.z - zmin) / dz * scale)
+
+
 def add_box(name, size, location, material, rotation=(0.0, 0.0, 0.0), bevel=0.02):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=location, rotation=rotation)
     obj = bpy.context.active_object
@@ -161,6 +307,7 @@ def add_box(name, size, location, material, rotation=(0.0, 0.0, 0.0), bevel=0.02
         add_bevel(obj, width=min(bevel, min(size) * 0.22), segments=2)
         apply_modifiers(obj)
     shade_smooth(obj)
+    unwrap_cube(obj, scale=0.35)
     return obj
 
 
@@ -176,6 +323,7 @@ def add_cylinder(name, radius, depth, location, material, rotation=(0.0, 0.0, 0.
         add_bevel(obj, width=bevel, segments=2)
         apply_modifiers(obj)
     shade_smooth(obj)
+    unwrap_cube(obj, scale=0.55)
     return obj
 
 
@@ -188,6 +336,7 @@ def add_cone(name, r1, r2, depth, location, material, rotation=(0.0, 0.0, 0.0), 
     if material:
         obj.data.materials.append(material)
     shade_smooth(obj)
+    unwrap_cube(obj, scale=0.55)
     return obj
 
 
@@ -203,6 +352,7 @@ def add_sphere(name, radius, location, material, segments=16, rings=10, scale=No
     if material:
         obj.data.materials.append(material)
     shade_smooth(obj)
+    unwrap_cube(obj, scale=0.7)
     return obj
 
 
@@ -220,6 +370,7 @@ def add_torus(name, major, minor, location, material, rotation=(0.0, 0.0, 0.0), 
     if material:
         obj.data.materials.append(material)
     shade_smooth(obj)
+    unwrap_cube(obj, scale=0.8)
     return obj
 
 
@@ -309,6 +460,7 @@ def loft_closed(name, rings, material, cap=True, smooth=True):
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
+    unwrap_hull_by_height(obj)
     open_edges = 0
     bm = bmesh.new()
     bm.from_mesh(obj.data)
@@ -424,7 +576,7 @@ def make_container(name, location, materials, color_index=0):
             bevel=0.0,
         )
         ribs.append(rib)
-    steel = make_material("container_casting", (0.12, 0.13, 0.14), metallic=0.82, roughness=0.38)
+    steel = make_pbr_material("container_casting", "gunmetal", metallic=0.82, roughness=0.38)
     for sx in (-1.14, 1.14):
         for sy in (-2.92, 2.92):
             for sz in (-1.18, 1.18):
@@ -436,7 +588,9 @@ def make_container(name, location, materials, color_index=0):
                     bevel=0.012,
                 )
                 ribs.append(cast)
-    join_meshes(name, ribs[:8], mat)
+    body = join_meshes(name, ribs[:8], mat)
+    if body:
+        unwrap_cube(body, scale=1.0)
     return ribs
 
 
@@ -458,6 +612,7 @@ def make_handrail(name, points, material, radius=0.025):
         if material:
             obj.data.materials.append(material)
         shade_smooth(obj)
+        unwrap_cube(obj, scale=1.2)
         objs.append(obj)
         post = add_cylinder(f"{name}_post_{i}", radius * 1.15, 0.92, (a.x, a.y, a.z - 0.46), material, verts=8)
         objs.append(post)
@@ -471,26 +626,47 @@ def finalize_meshes():
         apply_modifiers(obj)
         recalc_outward(obj)
         shade_smooth(obj)
+        # Triangulate so glTF can compute tangents for normal maps.
+        mesh = obj.data
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        if "hull-continuous" in obj.name:
+            unwrap_hull_by_height(obj, u_repeat=1.0 if "cargo" in obj.name else 1.6)
+        elif obj.name.startswith("nameplate"):
+            pass
+        else:
+            unwrap_cube(obj, scale=1.0)
 
 
 def export_glb(filename):
     os.makedirs(MODELS_DIR, exist_ok=True)
     path = os.path.join(MODELS_DIR, filename)
     finalize_meshes()
-    bpy.ops.export_scene.gltf(
+    export_kwargs = dict(
         filepath=path,
         export_format="GLB",
         export_apply=True,
-        export_texcoords=False,
-        export_vertex_color="ACTIVE",
-        export_attributes=True,
+        export_texcoords=True,
         export_normals=True,
+        export_tangents=True,
         export_materials="EXPORT",
+        export_image_format="JPEG",
+        export_jpeg_quality=86,
         export_yup=True,
         export_cameras=False,
         export_lights=False,
         export_extras=False,
     )
+    try:
+        bpy.ops.export_scene.gltf(**export_kwargs)
+    except TypeError:
+        export_kwargs.pop("export_tangents", None)
+        export_kwargs.pop("export_jpeg_quality", None)
+        bpy.ops.export_scene.gltf(**export_kwargs)
     size_kb = os.path.getsize(path) / 1024.0
     print(f"Exported {path} ({size_kb:.1f} KB)")
     return path
@@ -534,7 +710,10 @@ def render_preview(filename, camera_loc, look_at, lens=35):
             scene.render.engine = "BLENDER_EEVEE"
         except Exception:
             scene.render.engine = "CYCLES"
-            scene.cycles.samples = 24
-            scene.cycles.device = "CPU"
+            scene.cycles.samples = 32
+    try:
+        scene.cycles.device = "GPU"
+    except Exception:
+        pass
     bpy.ops.render.render(write_still=True)
     print("Preview", scene.render.filepath)

@@ -34,12 +34,44 @@ export function cloneModel(key) {
     const hasVertexColors = !!(obj.geometry && obj.geometry.attributes.color);
     const prep = (mat) => {
       const cloned = mat.clone();
-      cloned.envMapIntensity = 1.18;
+      cloned.envMapIntensity = 1.12;
+      if (cloned.name === 'hull_weathered' || cloned.name === 'panga_hull') {
+        cloned.color.multiplyScalar(1.04);
+        cloned.metalness = Math.min(cloned.metalness ?? 0.12, 0.10);
+        cloned.roughness = Math.max(cloned.roughness ?? 0.5, 0.46);
+      }
+      if (cloned.name === 'boot_top') {
+        cloned.side = THREE.DoubleSide;
+        cloned.color.multiplyScalar(1.08);
+      }
+      if (cloned.name === 'outboard' || cloned.name === 'outboard_dark' || cloned.name === 'prop') {
+        cloned.color.multiplyScalar(1.22);
+        cloned.envMapIntensity = 1.32;
+      }
+      if (cloned.map) {
+        cloned.map.colorSpace = THREE.SRGBColorSpace;
+        cloned.map.anisotropy = 8;
+      }
+      if (cloned.normalMap) {
+        cloned.normalMap.anisotropy = 8;
+        const hullish = cloned.name === 'hull_weathered' || cloned.name === 'panga_hull' || (cloned.name && cloned.name.startsWith('ctr_'));
+        cloned.normalScale = new THREE.Vector2(hullish ? 2.15 : 1.35, hullish ? 2.15 : 1.35);
+      }
+      if (cloned.roughnessMap) cloned.roughnessMap.anisotropy = 4;
+      if (cloned.metalnessMap) cloned.metalnessMap.anisotropy = 4;
+      if (cloned.aoMap) {
+        cloned.aoMap.anisotropy = 4;
+        cloned.aoMapIntensity = 0.85;
+        if (obj.geometry && obj.geometry.attributes.uv && !obj.geometry.attributes.uv2) {
+          obj.geometry.setAttribute('uv2', obj.geometry.attributes.uv);
+        }
+      }
       if (hasVertexColors) {
         cloned.vertexColors = true;
         cloned.color.setRGB(1, 1, 1);
         cloned.needsUpdate = true;
       }
+      cloned.needsUpdate = true;
       return cloned;
     };
     if (Array.isArray(obj.material)) obj.material = obj.material.map(prep);
@@ -74,8 +106,9 @@ export function tintSkiffHull(root, accentHex) {
         mat.color.copy(accent).lerp(new THREE.Color(0xffffff), 0.42);
         mat.vertexColors = true;
         mat.needsUpdate = true;
-      } else if (mat.name.includes('panga_accent')) {
-        mat.color.copy(accent);
+      } else if (mat.name.includes('panga_accent') || mat.name.includes('panga_hull')) {
+        mat.color.copy(accent).lerp(new THREE.Color(0xffffff), 0.28);
+        mat.needsUpdate = true;
       }
     }
   });

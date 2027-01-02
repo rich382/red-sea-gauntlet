@@ -12,6 +12,7 @@ from lib_mesh import (  # noqa: E402
     export_glb,
     make_handrail,
     make_material,
+    make_pbr_material,
     render_preview,
     reset_scene,
 )
@@ -32,10 +33,10 @@ def truss_beam(name, start, end, material, thickness=0.18):
 
 def build():
     reset_scene()
-    red = make_material("crane_red", (0.72, 0.14, 0.12), metallic=0.55, roughness=0.40)
-    white = make_material("crane_white", (0.82, 0.85, 0.88), metallic=0.28, roughness=0.42)
-    dark = make_material("crane_dark", (0.12, 0.14, 0.16), metallic=0.78, roughness=0.36)
-    yellow = make_material("crane_yellow", (0.82, 0.64, 0.12), metallic=0.35, roughness=0.45)
+    red = make_pbr_material("crane_red", "crane_red", metallic=0.55, roughness=0.40)
+    white = make_pbr_material("crane_white", "white_paint", metallic=0.28, roughness=0.42)
+    dark = make_pbr_material("crane_dark", "gunmetal", metallic=0.78, roughness=0.36)
+    yellow = make_pbr_material("crane_yellow", "orange", metallic=0.35, roughness=0.45)
     glass = make_material("crane_glass", (0.05, 0.10, 0.14), metallic=0.85, roughness=0.08)
 
     # Four lattice legs
