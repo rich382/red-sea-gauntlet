@@ -200,7 +200,7 @@ def make_cargo_hull(size=1024):
 
     albedo[antifoul] = np.array([0.52, 0.16, 0.11])
     albedo[boot] = np.array([0.92, 0.92, 0.88])
-    albedo[topside] = np.array([0.22, 0.34, 0.46])
+    albedo[topside] = np.array([0.18, 0.30, 0.42])
     albedo[deckish] = np.array([0.20, 0.23, 0.26])
 
     # Plate seams
@@ -211,7 +211,7 @@ def make_cargo_hull(size=1024):
     for band in np.linspace(0.02, 0.98, 16):
         seam_u += np.exp(-((xx - band) ** 2) / 0.000012)
     seams = np.clip(seam_v + seam_u, 0, 1)
-    albedo *= 1.0 - seams[..., None] * 0.38
+    albedo *= 1.0 - seams[..., None] * 0.48
     height += 0.18 + n * 0.08 + grain * 0.04 - seams * 0.28
     ao *= 1.0 - seams * 0.42
 
@@ -228,16 +228,16 @@ def make_cargo_hull(size=1024):
 
     # Vertical rust streaks from scuppers
     rng = _rng(42)
-    for _ in range(90):
+    for _ in range(140):
         x = int(rng.integers(8, w - 8))
-        y0 = int(h * 0.18)
-        length = int(rng.integers(h * 0.12, h * 0.42))
-        width = int(rng.integers(2, 7))
-        fade = np.linspace(0.55, 0.0, length)[:, None]
+        y0 = int(h * 0.16)
+        length = int(rng.integers(h * 0.16, h * 0.48))
+        width = int(rng.integers(2, 8))
+        fade = np.linspace(0.72, 0.0, length)[:, None]
         y1 = min(h - 1, y0 + length)
         sl = slice(y0, y1)
-        rust = np.array([0.42, 0.18, 0.07])
-        albedo[sl, x : x + width] = albedo[sl, x : x + width] * (1 - fade[: y1 - y0, None] * 0.88) + rust * fade[: y1 - y0, None] * 0.88
+        rust = np.array([0.46, 0.18, 0.06])
+        albedo[sl, x : x + width] = albedo[sl, x : x + width] * (1 - fade[: y1 - y0, None] * 0.92) + rust * fade[: y1 - y0, None] * 0.92
         rough[sl, x : x + width] = np.clip(rough[sl, x : x + width] + 0.22, 0, 1)
 
     # Salt spray along waterline
@@ -481,7 +481,7 @@ def generate_all():
         "cargo_hull": make_cargo_hull(),
         "ship_name": make_ship_name(),
         "deck": make_deck(),
-        "white_paint": make_paint("white_paint", (0.82, 0.85, 0.88), rust=0.16, metal=0.14, rough=0.40, seed=3),
+        "white_paint": make_paint("white_paint", (0.78, 0.81, 0.84), rust=0.28, metal=0.14, rough=0.44, seed=3),
         "slate": make_paint("slate", (0.20, 0.25, 0.31), rust=0.12, metal=0.38, rough=0.46, seed=6),
         "funnel": make_paint("funnel", (0.16, 0.19, 0.24), rust=0.28, metal=0.42, rough=0.48, seed=9),
         "orange": make_paint("orange", (0.80, 0.30, 0.08), rust=0.20, metal=0.22, rough=0.44, seed=12),

@@ -36,9 +36,9 @@ export function cloneModel(key) {
       const cloned = mat.clone();
       cloned.envMapIntensity = 1.12;
       if (cloned.name === 'hull_weathered' || cloned.name === 'panga_hull') {
-        cloned.color.multiplyScalar(1.32);
-        cloned.metalness = Math.min(cloned.metalness ?? 0.12, 0.08);
-        cloned.roughness = Math.max(cloned.roughness ?? 0.5, 0.44);
+        cloned.color.multiplyScalar(1.04);
+        cloned.metalness = Math.min(cloned.metalness ?? 0.12, 0.10);
+        cloned.roughness = Math.max(cloned.roughness ?? 0.5, 0.46);
       }
       if (cloned.name === 'boot_top') {
         cloned.side = THREE.DoubleSide;
@@ -55,7 +55,7 @@ export function cloneModel(key) {
       if (cloned.normalMap) {
         cloned.normalMap.anisotropy = 8;
         const hullish = cloned.name === 'hull_weathered' || cloned.name === 'panga_hull' || (cloned.name && cloned.name.startsWith('ctr_'));
-        cloned.normalScale = new THREE.Vector2(hullish ? 1.7 : 1.2, hullish ? 1.7 : 1.2);
+        cloned.normalScale = new THREE.Vector2(hullish ? 2.15 : 1.35, hullish ? 2.15 : 1.35);
       }
       if (cloned.roughnessMap) cloned.roughnessMap.anisotropy = 4;
       if (cloned.metalnessMap) cloned.metalnessMap.anisotropy = 4;

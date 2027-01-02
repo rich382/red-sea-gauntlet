@@ -342,14 +342,14 @@ export function getWakeTexture() {
       const cx = 128 + side * (36 + wave * 18);
       const w = 28 + wave * 10;
       const grad = ctx.createRadialGradient(cx, y, 0, cx, y, w);
-      grad.addColorStop(0, 'rgba(245, 252, 255, 0.78)');
-      grad.addColorStop(0.5, 'rgba(220, 240, 250, 0.34)');
+      grad.addColorStop(0, 'rgba(245, 252, 255, 0.52)');
+      grad.addColorStop(0.5, 'rgba(220, 240, 250, 0.20)');
       grad.addColorStop(1, 'rgba(206, 232, 246, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(cx - w, y, w * 2, 2);
     }
     const cgrad = ctx.createRadialGradient(128, y, 0, 128, y, 34);
-    cgrad.addColorStop(0, 'rgba(236, 248, 255, 0.62)');
+    cgrad.addColorStop(0, 'rgba(236, 248, 255, 0.38)');
     cgrad.addColorStop(1, 'rgba(200, 230, 245, 0)');
     ctx.fillStyle = cgrad;
     ctx.fillRect(94, y, 68, 2);

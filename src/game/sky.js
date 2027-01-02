@@ -96,18 +96,18 @@ const MARITIME_SKY_FRAG = /* glsl */ `
   void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
-    // Tight horizon band so the zenith stays maritime blue and gold sits on the skyline.
-    float horizonBand = pow(1.0 - h, 9.4);
+    // Keep the dome maritime blue; gold belongs only on the skyline.
+    float horizonBand = pow(1.0 - h, 16.0);
     vec3 col = mix(uZenith, uHorizon, horizonBand);
 
     vec3 sunFlat = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + vec3(1e-4));
     vec3 dirFlat = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-4));
-    float sunSide = pow(max(dot(dirFlat, sunFlat), 0.0), 3.4);
-    float sunBand = pow(1.0 - h, 6.8);
-    col = mix(col, uSunColor, sunBand * sunSide * (uNight > 0.5 ? 0.0 : 0.28));
+    float sunSide = pow(max(dot(dirFlat, sunFlat), 0.0), 4.2);
+    float sunBand = pow(1.0 - h, 11.0);
+    col = mix(col, uSunColor, sunBand * sunSide * (uNight > 0.5 ? 0.0 : 0.22));
 
     float sun = max(dot(dir, normalize(uSunDir)), 0.0);
-    float glow = pow(sun, 18.0) * 0.16 + pow(sun, 64.0) * 0.42;
+    float glow = pow(sun, 28.0) * 0.10 + pow(sun, 80.0) * 0.36;
     float disk = smoothstep(0.9994, 0.99985, sun);
     col += uSunColor * glow * (uNight > 0.5 ? 0.35 : 0.85);
     col += vec3(1.0, 0.96, 0.88) * disk * (uNight > 0.5 ? 0.8 : 1.8);
@@ -290,9 +290,9 @@ export function createSkyAndLighting(scene, renderer, weatherPreset) {
     sunLight.intensity = preset.sunIntensity;
     hemiLight.color.setHex(preset.hemiSky);
     hemiLight.groundColor.setHex(preset.hemiGround);
-    hemiLight.intensity = (preset.hemiIntensity || 1.0) * 1.12;
-    fillLight.color.setHex(preset.isNight ? 0x6f88aa : 0xd5e6f4);
-    fillLight.intensity = preset.isNight ? 0.28 : 0.78;
+    hemiLight.intensity = (preset.hemiIntensity || 1.0) * 0.96;
+    fillLight.color.setHex(preset.isNight ? 0x6f88aa : 0xc5d8ea);
+    fillLight.intensity = preset.isNight ? 0.28 : 0.52;
 
     renderer.toneMappingExposure = preset.exposure || 0.74;
     scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);

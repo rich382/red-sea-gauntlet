@@ -205,13 +205,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     col += vec3(0.92, 0.96, 1.0) * glitter;
     col += uSunColor * sunPath;
 
-    // Lacy wind-streaked whitecap foam on steep crests
-    vec2 foamUv = xz * 0.34 + vec2(uTime * 0.32, uTime * 0.18);
-    float lacy = noise(foamUv) * 0.5 + noise(foamUv * 2.8 - uTime * 0.35) * 0.32 + noise(foamUv * 6.4) * 0.18;
-    float crestMask = smoothstep(0.24, 0.46, vFoam * 1.35 + lacy * 0.22);
-    float foamAlpha = crestMask * smoothstep(0.48, 0.78, lacy) * (0.40 + 0.60 * detailFade);
-    vec3 foamCol = mix(vec3(0.74, 0.87, 0.93), vec3(0.96, 0.99, 1.0), 0.50 + 0.50 * NdotL);
-    col = mix(col, foamCol, clamp(foamAlpha * 0.68, 0.0, 0.72));
+    // Fine wind-streaked whitecaps. Large noise blobs read as painted foam patches.
+    vec2 foamUv = xz * 0.92 + vec2(uTime * 0.38, uTime * 0.16);
+    float streak = noise(vec2(foamUv.x * 0.35, foamUv.y * 1.8));
+    float lacy = noise(foamUv) * 0.42 + noise(foamUv * 2.6 - uTime * 0.42) * 0.34 + noise(foamUv * 7.2) * 0.24;
+    float crestMask = smoothstep(0.30, 0.52, vFoam * 1.22 + streak * 0.10);
+    float foamAlpha = crestMask * smoothstep(0.58, 0.86, lacy) * (0.28 + 0.72 * detailFade);
+    vec3 foamCol = mix(vec3(0.70, 0.84, 0.90), vec3(0.94, 0.98, 1.0), 0.46 + 0.54 * NdotL);
+    col = mix(col, foamCol, clamp(foamAlpha * 0.52, 0.0, 0.48));
 
     // Seamless atmospheric horizon haze
     float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));

@@ -326,16 +326,17 @@ const WAKE_FRAG = /* glsl */ `
   varying vec3 vWorldPos;
 
   void main() {
-    float edge = smoothstep(0.0, 0.40, vUv.x) * smoothstep(1.0, 0.60, vUv.x);
-    float head = smoothstep(0.0, 0.16, vUv.y);
-    float tail = 1.0 - smoothstep(0.28, 1.0, vUv.y);
-    vec2 foamUv = vec2(vUv.x, vUv.y * 2.4 - uScroll);
+    float edge = smoothstep(0.0, 0.50, vUv.x) * smoothstep(1.0, 0.50, vUv.x);
+    float head = smoothstep(0.0, 0.22, vUv.y);
+    float tail = 1.0 - smoothstep(0.18, 1.0, vUv.y);
+    vec2 foamUv = vec2(vUv.x, vUv.y * 2.8 - uScroll);
     vec4 foam = texture2D(uMap, foamUv);
+    float breakup = smoothstep(0.08, 0.62, foam.a);
     float camDist = distance(cameraPosition, vWorldPos);
     float nearFade = smoothstep(2.4, 8.5, camDist);
-    float alpha = edge * head * tail * foam.a * uOpacity * nearFade;
+    float alpha = edge * head * tail * breakup * foam.a * uOpacity * nearFade;
     if (alpha < 0.012) discard;
-    vec3 col = mix(vec3(0.78, 0.88, 0.93), vec3(0.95, 0.98, 1.0), foam.a);
+    vec3 col = mix(vec3(0.72, 0.84, 0.90), vec3(0.93, 0.97, 1.0), foam.a);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -388,7 +389,7 @@ function createWakeRibbon(width, length, zStart, waterY = 0.06) {
     uniforms: {
       uMap: { value: tex },
       uScroll: { value: 0 },
-      uOpacity: { value: 0.74 }
+      uOpacity: { value: 0.50 }
     },
     vertexShader: WAKE_VERT,
     fragmentShader: WAKE_FRAG,

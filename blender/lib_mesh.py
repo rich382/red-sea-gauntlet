@@ -258,6 +258,10 @@ def unwrap_hull_by_height(obj, u_repeat=3.0):
             along = (co.y - ymin) / dy
             if end_cap:
                 u = 0.972 + ((co.x - xmin) / dx) * 0.024
+            elif u_repeat <= 1.01:
+                # Cargo hull texture is painted as port | starboard islands.
+                side_u = along * 0.46
+                u = (0.52 + side_u) if n.x >= 0.0 else (0.02 + side_u)
             else:
                 u = along * u_repeat
             v = (co.z - zmin) / dz
@@ -651,7 +655,7 @@ def export_glb(filename):
         export_tangents=True,
         export_materials="EXPORT",
         export_image_format="JPEG",
-        export_jpeg_quality=78,
+        export_jpeg_quality=86,
         export_yup=True,
         export_cameras=False,
         export_lights=False,
