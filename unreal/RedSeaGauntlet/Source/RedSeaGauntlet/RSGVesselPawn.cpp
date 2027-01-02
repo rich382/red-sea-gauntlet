@@ -121,6 +121,51 @@ void ARSGVesselPawn::TintFallback(const FLinearColor& Color)
 	}
 }
 
+int32 ARSGVesselPawn::AddCrew(const TCHAR* MeshName, const FVector& At, float Yaw, bool bAims, float Limit, float Sway, float MuzzleScale)
+{
+	const FString Path = FString::Printf(TEXT("/Game/Gfx/Mesh/%s_F.%s_F"), MeshName, MeshName);
+	UStaticMesh* M = LoadHeroMesh(*Path);
+	if (!M) { UE_LOG(LogTemp, Error, TEXT("RSG-GFX missing %s"), *Path); return INDEX_NONE; }
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+	C->SetupAttachment(Collision);
+	C->SetMobility(EComponentMobility::Movable);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetStaticMesh(M);
+	C->SetRelativeLocationAndRotation(At, FRotator(0.f, Yaw, 0.f));
+	C->RegisterComponent();
+	CrewComps.Add(C);
+	FRSGCrew K;
+	K.Comp = C; K.Base = At; K.RestYaw = K.Yaw = K.WantYaw = Yaw; K.bAims = bAims; K.Limit = Limit; K.Sway = Sway; K.MuzzleScale = MuzzleScale;
+	K.Phase = FMath::FRandRange(0.f, 6.28f);
+	return Crew.Add(K);
+}
+
+void ARSGVesselPawn::AimCrew(int32 Index, const FVector& Target)
+{
+	if (!Crew.IsValidIndex(Index)) return;
+	FRSGCrew& K = Crew[Index];
+	const FVector L = GetActorTransform().InverseTransformPosition(Target) - K.Base;
+	const float Delta = FMath::FindDeltaAngleDegrees(K.RestYaw, (float)L.Rotation().Yaw);
+	K.WantYaw = K.RestYaw + FMath::Clamp(Delta, -K.Limit, K.Limit);
+}
+
+void ARSGVesselPawn::AimAllCrew(const FVector& Target)
+{
+	for (int32 I = 0; I < Crew.Num(); ++I) if (Crew[I].bAims) AimCrew(I, Target);
+}
+
+FVector ARSGVesselPawn::CrewMuzzle(int32 Index) const
+{
+	if (!Crew.IsValidIndex(Index)) return HullPoint(FVector(0, 0, 150));
+	const FRSGCrew& K = Crew[Index];
+	return K.Comp->GetComponentTransform().TransformPosition((K.MuzzleScale > 1.5f ? FVector(104.f, 10.f, 179.f) : FVector(82.5f, 11.f, 107.f) * K.MuzzleScale));
+}
+
+void ARSGVesselPawn::HideCrew()
+{
+	for (UStaticMeshComponent* C : CrewComps) if (C) C->SetVisibility(false);
+}
+
 FVector ARSGVesselPawn::HullPoint(const FVector& Local) const
 {
 	return GetActorTransform().TransformPosition(Local);
@@ -205,6 +250,7 @@ void ARSGVesselPawn::Tick(float DeltaSeconds)
 		{
 			bDeathFxDone = true;
 			Speed = 0.f;
+			HideCrew();
 			OnVesselDestroyed();
 		}
 		SinkTime += DeltaSeconds;
@@ -224,6 +270,13 @@ void ARSGVesselPawn::Tick(float DeltaSeconds)
 
 	ApplyWaveMotion(DeltaSeconds);
 	TickVesselFx(DeltaSeconds);
+	for (FRSGCrew& K : Crew)
+	{
+		K.Yaw += FMath::FindDeltaAngleDegrees(K.Yaw, K.WantYaw) * FMath::Min(1.f, DeltaSeconds * 6.f);
+		K.Phase += DeltaSeconds;
+		const float Live = 0.5f + FMath::Clamp(Speed / 2000.f, 0.f, 1.f);
+		K.Comp->SetRelativeRotation(FRotator(FMath::Sin(K.Phase * 2.3f) * 1.6f * K.Sway * Live, K.Yaw, FMath::Sin(K.Phase * 1.7f + 1.f) * 1.4f * K.Sway * Live));
+	}
 
 	if (bPlayerControlledVessel)
 	{

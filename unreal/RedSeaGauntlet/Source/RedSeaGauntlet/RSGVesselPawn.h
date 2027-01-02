@@ -10,6 +10,14 @@ class UCameraComponent;
 class UBoxComponent;
 class ARSGOceanActor;
 
+struct FRSGCrew
+{
+	UStaticMeshComponent* Comp = nullptr;
+	FVector Base = FVector::ZeroVector;
+	float RestYaw = 0.f, Yaw = 0.f, WantYaw = 0.f, Limit = 180.f, Phase = 0.f, Sway = 1.f, MuzzleScale = 1.f;
+	bool bAims = false;
+};
+
 UCLASS()
 class REDSEAGAUNTLET_API ARSGVesselPawn : public APawn
 {
@@ -62,6 +70,15 @@ public:
 	virtual void TickVesselFx(float DeltaSeconds) {}
 	virtual void OnVesselDestroyed() {}
 	FVector HullPoint(const FVector& Local) const;
+
+	// Crew figures
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CrewComps;
+	TArray<FRSGCrew> Crew;
+	int32 AddCrew(const TCHAR* MeshName, const FVector& At, float Yaw, bool bAims = false, float Limit = 180.f, float Sway = 1.f, float MuzzleScale = 1.f);
+	void AimCrew(int32 Index, const FVector& Target);
+	void AimAllCrew(const FVector& Target);
+	FVector CrewMuzzle(int32 Index) const;
+	void HideCrew();
 
 	void InputThrottle(float V);
 	void InputSteer(float V);

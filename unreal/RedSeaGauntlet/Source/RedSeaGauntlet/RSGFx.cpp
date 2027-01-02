@@ -138,9 +138,9 @@ void ARSGFx::Tracer(const FVector& From, const FVector& To, bool bHit, float Sca
 		FRSGParticle& M2 = Add(true, FxStreak, From + Dir * 110.f * Scale, Dir * 100.f, 0.05f, 50.f * Scale, 60.f * Scale, TracerCol);
 		M2.Stretch = 220.f * Scale; M2.Gain = 9.f; M2.Heat = 0.3f;
 	}
-	if (FMath::FRand() < 0.6f)
+	if (FMath::FRand() < 0.25f)
 	{
-		FRSGParticle& S = Add(false, FxWisp, From + Dir * 60.f, Dir * 300.f + FVector(0, 0, 60) + Wind * 0.5f, Rnd(0.8f, 1.5f), 50.f * Scale, 260.f * Scale, WithA(SmokeLit, 0.16f));
+		FRSGParticle& S = Add(false, FxWisp, From + Dir * 60.f, Dir * 300.f + FVector(0, 0, 60) + Wind * 0.5f, Rnd(0.6f, 1.0f), 40.f * Scale, 160.f * Scale, WithA(SmokeLit, 0.10f));
 		S.Drag = 2.5f; S.Erode1 = 0.3f; S.Soft = 0.6f;
 	}
 	Flash(From + Dir * 80.f, FireCol, 120.f * Scale, 1200.f, 0.06f);
@@ -161,12 +161,12 @@ void ARSGFx::Rocket(const FVector& From, const FVector& To)
 		R.Gain = 10.f; R.Stretch = 350.f; R.OnDeath = 9; R.FadeOut = 0.f;
 	}
 	{
-		FRSGParticle& M = Add(true, FxGlow, From, FVector::ZeroVector, 0.15f, 250.f, 400.f, FireCol);
+		FRSGParticle& M = Add(true, FxGlow, From, FVector::ZeroVector, 0.12f, 120.f, 200.f, FireCol);
 		M.Gain = 6.f;
 	}
-	for (int32 I = 0; I < 10; ++I)
+	for (int32 I = 0; I < 6; ++I)
 	{
-		FRSGParticle& S = Puff(From, -Dir * Rnd(300, 1100) + RndDir() * 200.f, Rnd(1.4f, 2.6f), 80.f, Rnd(300, 450), WithA(SmokeLit, 0.45f));
+		FRSGParticle& S = Puff(From - Dir * 250.f, -Dir * Rnd(500, 1300) + RndDir() * 150.f, Rnd(0.8f, 1.4f), 50.f, Rnd(160, 240), WithA(SmokeLit, 0.22f));
 		S.Drag = 2.5f; S.Acc = Wind * 0.5f;
 	}
 	Flash(From, FireCol, 600.f, 2500.f, 0.2f);
@@ -180,17 +180,17 @@ void ARSGFx::Splash(const FVector& At, float Scale)
 	for (int32 I = 0; I < Cols; ++I)
 	{
 		const FVector O = Cols > 1 ? Flat(I * 1.256f) * 90.f * Scale : FVector::ZeroVector;
-		const float H = Rnd(170, 260) * Scale;
-		FRSGParticle& C = Add(false, FxColumn, Base + O - FVector(0, 0, 20), FVector(0, 0, 60 * Sq), Rnd(0.7f, 1.0f) * Sq, H * 0.5f, H, WithA(SprayCol, 0.85f));
-		C.bUpright = true; C.Aspect = 1.5f; C.bFlip = FMath::RandBool(); C.Erode0 = 0.05f; C.Erode1 = 0.6f; C.Soft = 0.35f; C.FadeIn = 0.05f; C.FadeOut = 0.6f; C.DepthFade = 40.f;
+		const float H = Rnd(110, 180) * Scale;
+		FRSGParticle& C = Add(false, FxColumn, Base + O - FVector(0, 0, 20), FVector(0, 0, 60 * Sq), Rnd(0.7f, 1.0f) * Sq, H * 0.5f, H, WithA(SprayCol, 0.55f));
+		C.bUpright = true; C.Aspect = 1.5f; C.bFlip = FMath::RandBool(); C.Erode0 = 0.1f; C.Erode1 = 0.65f; C.Soft = 0.5f; C.FadeIn = 0.05f; C.FadeOut = 0.6f; C.DepthFade = 40.f;
 	}
 	for (int32 I = 0; I < 4; ++I)
 	{
 		const FVector V(Rnd(-120, 120) * Scale, Rnd(-120, 120) * Scale, Rnd(300, 650) * Sq);
-		FRSGParticle& P = Mist(Base + FVector(0, 0, 30), V, Rnd(0.6f, 1.0f) * Sq, 40.f * Scale, 140.f * Scale, 0.6f);
+		FRSGParticle& P = Mist(Base + FVector(0, 0, 30), V, Rnd(0.6f, 1.0f) * Sq, 35.f * Scale, 120.f * Scale, 0.35f);
 		P.Acc.Z = -800.f; P.Drag = 0.8f;
 	}
-	FRSGParticle& F = Add(false, FxFoam, FVector(Base.X, Base.Y, Base.Z + 25), FVector::ZeroVector, 1.6f * Sq, 90.f * Scale, 260.f * Scale, WithA(SprayCol, 0.6f));
+	FRSGParticle& F = Add(false, FxFoam, FVector(Base.X, Base.Y, Base.Z + 25), FVector::ZeroVector, 1.6f * Sq, 80.f * Scale, 220.f * Scale, WithA(SprayCol, 0.4f));
 	F.bFlat = true; F.Erode0 = 0.05f; F.Erode1 = 0.5f; F.Soft = 0.4f; F.DepthFade = 25.f;
 }
 
@@ -205,7 +205,7 @@ void ARSGFx::Sparks(const FVector& At, float Scale)
 		FRSGParticle& G = Add(true, FxMuzzle, At, FVector::ZeroVector, 0.1f, 110.f * Scale, 170.f * Scale, FireCol);
 		G.Gain = 8.f; G.Heat = 0.4f;
 	}
-	FRSGParticle& S = Puff(At, FVector(0, 0, 150) + RndDir() * 80.f, Rnd(1.0f, 1.8f), 60.f * Scale, 260.f * Scale, Grey(0.16f, 0.5f));
+	FRSGParticle& S = Puff(At, FVector(0, 0, 150) + RndDir() * 80.f, Rnd(1.0f, 1.8f), 50.f * Scale, 180.f * Scale, Grey(0.16f, 0.28f));
 	S.Drag = 1.f; S.Heat = 0.5f; S.Cool = 0.15f;
 }
 
@@ -241,9 +241,9 @@ void ARSGFx::Explosion(const FVector& At, float Scale, bool bOnWater)
 		}
 	}
 	// lingering smoke column
-	for (int32 I = 0; I < 14; ++I)
+	for (int32 I = 0; I < 10; ++I)
 	{
-		FRSGParticle& P = Puff(At + RndDir() * 200.f * S + FVector(0, 0, 250 * S), (RndDir() * 250.f + FVector(0, 0, Rnd(300, 600))) * S, Rnd(4.f, 7.f), 400.f * S, Rnd(1100, 1700) * S, Grey(Rnd(0.03f, 0.08f), 0.7f));
+		FRSGParticle& P = Puff(At + RndDir() * 150.f * S + FVector(0, 0, 250 * S), (RndDir() * 180.f + FVector(0, 0, Rnd(400, 700))) * S, Rnd(3.f, 5.f), 300.f * S, Rnd(700, 1100) * S, Grey(Rnd(0.03f, 0.08f), 0.45f));
 		P.Drag = 0.8f; P.Acc = FVector(0, 0, 120) + Wind * 0.8f; P.Age = -Rnd(0.2f, 0.9f); P.FadeIn = 0.12f; P.Heat = 0.45f; P.Cool = 0.8f;
 	}
 	// burning fragments with smoke trails
@@ -269,14 +269,14 @@ void ARSGFx::Explosion(const FVector& At, float Scale, bool bOnWater)
 	if (bOnWater)
 	{
 		const FVector Base(At.X, At.Y, 30.f);
-		FRSGParticle& R = Add(false, FxRing, Base, FVector::ZeroVector, 1.3f * Sq, 400.f * S, 3200.f * S, WithA(SprayCol, 0.55f));
-		R.bFlat = true; R.Erode0 = 0.05f; R.Erode1 = 0.6f; R.Soft = 0.5f; R.FadeIn = 0.03f; R.FadeOut = 0.8f; R.DepthFade = 20.f;
-		FRSGParticle& F = Add(false, FxFoam, Base, FVector::ZeroVector, 6.f, 600.f * S, 1800.f * S, WithA(SprayCol, 0.6f));
+		FRSGParticle& R = Add(false, FxRing, Base, FVector::ZeroVector, 1.1f * Sq, 400.f * S, 2600.f * S, WithA(SprayCol, 0.28f));
+		R.bFlat = true; R.Erode0 = 0.25f; R.Erode1 = 0.75f; R.Soft = 0.5f; R.FadeIn = 0.03f; R.FadeOut = 0.8f; R.DepthFade = 20.f;
+		FRSGParticle& F = Add(false, FxFoam, Base, FVector::ZeroVector, 6.f, 500.f * S, 1500.f * S, WithA(SprayCol, 0.4f));
 		F.bFlat = true; F.Erode0 = 0.05f; F.Erode1 = 0.6f; F.Soft = 0.4f; F.DepthFade = 20.f; F.FadeOut = 0.7f;
 		for (int32 I = 0; I < 12; ++I)
 		{
 			const FVector D = Flat(I * 0.5236f + Rnd(-0.2f, 0.2f));
-			FRSGParticle& P = Mist(Base + D * 250.f * S + FVector(0, 0, 60), (D * Rnd(700, 1300) + FVector(0, 0, Rnd(200, 700))) * Sq, Rnd(1.0f, 1.8f), 200.f * S, 600.f * S, 0.6f);
+			FRSGParticle& P = Mist(Base + D * 250.f * S + FVector(0, 0, 60), (D * Rnd(700, 1300) + FVector(0, 0, Rnd(200, 700))) * Sq, Rnd(1.0f, 1.8f), 180.f * S, 500.f * S, 0.35f);
 			P.Drag = 2.2f; P.Acc.Z = -500.f;
 		}
 	}
@@ -291,7 +291,7 @@ void ARSGFx::Explosion(const FVector& At, float Scale, bool bOnWater)
 void ARSGFx::Smoke(const FVector& At, float Scale, float Darkness)
 {
 	const float G = FMath::Lerp(0.55f, 0.03f, Darkness);
-	FRSGParticle& P = Puff(At + RndDir() * 40.f * Scale, FVector(Rnd(-60, 60), Rnd(-60, 60), Rnd(280, 420) * Scale) + Wind, Rnd(3.5f, 5.5f), 160.f * Scale, Rnd(700, 1000) * Scale, Grey(G, FMath::Lerp(0.2f, 0.75f, Darkness)));
+	FRSGParticle& P = Puff(At + RndDir() * 40.f * Scale, FVector(Rnd(-60, 60), Rnd(-60, 60), Rnd(280, 420) * Scale) + Wind, Rnd(3.f, 4.5f), 140.f * Scale, Rnd(550, 800) * Scale, Grey(G, FMath::Lerp(0.16f, 0.5f, Darkness)));
 	P.Drag = 0.25f; P.Acc = Wind * 0.4f; P.Soft = 0.5f;
 	if (Darkness > 0.8f)
 	{
@@ -306,8 +306,8 @@ void ARSGFx::Smoke(const FVector& At, float Scale, float Darkness)
 
 void ARSGFx::Spray(const FVector& At, const FVector& Vel, float Scale)
 {
-	FRSGParticle& P = Mist(At, Vel + RndDir() * 80.f, Rnd(0.5f, 0.9f), 60.f * Scale, 220.f * Scale, 0.4f);
-	P.Acc.Z = -500.f; P.Drag = 1.2f;
+	FRSGParticle& P = Mist(At, Vel + RndDir() * 80.f, Rnd(0.45f, 0.8f), 50.f * Scale, 200.f * Scale, 0.22f);
+	P.Acc.Z = -500.f; P.Drag = 1.2f; P.Erode0 = 0.1f; P.Soft = 0.7f; P.Aspect = 0.7f;
 }
 
 void ARSGFx::WaterJet(const FVector& From, const FVector& To, AActor* Source, AActor* Target)
@@ -352,7 +352,7 @@ void ARSGFx::EmitTrail(const FVector& Pos, const FVector& Vel, int32 Kind)
 {
 	if (Kind == 2)
 	{
-		FRSGParticle& S = Puff(Pos, RndDir() * 30.f + Wind * 0.4f, Rnd(1.8f, 2.8f), 55.f, Rnd(220, 320), FLinearColor(0.75f, 0.70f, 0.68f, 0.42f));
+		FRSGParticle& S = Puff(Pos, RndDir() * 30.f + Wind * 0.4f, Rnd(1.5f, 2.4f), 40.f, Rnd(160, 240), FLinearColor(0.75f, 0.70f, 0.68f, 0.26f));
 		S.Drag = 1.f; S.FadeIn = 0.04f; S.Soft = 0.55f; S.Erode1 = 0.4f; S.Heat = 0.55f; S.Cool = 0.35f; S.DepthFade = 50.f;
 		FRSGParticle& G = Add(true, FxGlow, Pos, FVector::ZeroVector, 0.22f, 90.f, 40.f, FLinearColor(1.f, 0.25f, 0.08f));
 		G.Gain = 5.f;
@@ -369,7 +369,7 @@ void ARSGFx::EmitTrail(const FVector& Pos, const FVector& Vel, int32 Kind)
 	}
 	else
 	{
-		FRSGParticle& S = Puff(Pos, RndDir() * 40.f + Wind * 0.4f, Rnd(1.6f, 2.6f), 60.f, Rnd(240, 340), WithA(SmokeLit, 0.45f));
+		FRSGParticle& S = Puff(Pos, RndDir() * 40.f + Wind * 0.4f, Rnd(1.2f, 2.0f), 40.f, Rnd(160, 240), WithA(SmokeLit, 0.28f));
 		S.Drag = 1.f; S.FadeIn = 0.03f; S.Soft = 0.55f; S.Heat = 0.7f; S.Cool = 0.12f; S.DepthFade = 50.f;
 	}
 }
@@ -395,11 +395,11 @@ void ARSGFx::Tick(float Dt)
 		{
 			Jet.Clock -= 0.01f;
 			const FVector V = V0 + RndDir() * 60.f;
-			FRSGParticle& P = Add(false, FxJet, From + V * Jet.Clock, V, Flight, 50.f, 240.f, WithA(SprayCol, 0.75f));
+			FRSGParticle& P = Add(false, FxJet, From + V * Jet.Clock, V, Flight, 40.f, 200.f, WithA(SprayCol, 0.5f));
 			P.Stretch = FMath::Max(250.f, (float)V0.Size() * 0.09f); P.Acc.Z = -980.f; P.Erode0 = 0.02f; P.Erode1 = 0.3f; P.Soft = 0.6f; P.FadeIn = 0.02f; P.FadeOut = 0.15f;
 			if (FMath::FRand() < 0.35f)
 			{
-				FRSGParticle& M = Mist(From, V0 + RndDir() * 160.f, Flight, 40.f, 380.f, 0.3f);
+				FRSGParticle& M = Mist(From, V0 + RndDir() * 160.f, Flight, 40.f, 320.f, 0.2f);
 				M.Acc.Z = -980.f; M.FadeIn = 0.4f; M.FadeOut = 0.2f;
 			}
 			if (bLanded && FMath::FRand() < 0.06f) Splash(To + Flat(Rnd(0, 6.28f)) * Rnd(0, 200), 1.3f);
@@ -522,7 +522,7 @@ void ARSGFx::BuildSection(int32 Section, bool bGlow, const FVector& Cam, const F
 		float Alpha = P.Color.A;
 		if (P.FadeIn > 0.f) Alpha *= FMath::Min(1.f, T / P.FadeIn);
 		if (P.FadeOut > 0.f) Alpha *= FMath::Min(1.f, (1.f - T) / P.FadeOut);
-		if (!bGlow) Alpha *= FMath::Clamp((Dist - 80.f) / 350.f, 0.f, 1.f);
+		if (!bGlow) Alpha *= FMath::Clamp((Dist - 100.f - Size * 0.3f) / FMath::Max(400.f, Size * 1.5f), 0.f, 1.f);
 		float Gain = P.Gain;
 		if (P.Flicker > 0.f)
 		{

@@ -28,6 +28,10 @@ public:
 	void ConfigureDefense(int32 Threat);
 	ARSGPirateSkiff* NearestSkiff(const FVector& Around, float Range, bool bIncludePlayer) const;
 
+	int32 GunnerIdx = INDEX_NONE;
+	int32 FirstGuard = INDEX_NONE;
+	float GuardClock = 0.f;
+	void AimGuards(const FVector& Target);
 	int32 SecurityLevel = 0;
 	int32 LradLevel = 0;
 	int32 DefenseLevel = 0;

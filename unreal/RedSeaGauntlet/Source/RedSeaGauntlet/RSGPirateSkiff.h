@@ -31,6 +31,8 @@ public:
 	void FireAtShipFx();
 	void AimGun(const FVector& Target);
 
+	int32 GunnerIdx = INDEX_NONE;
+	int32 RifleIdx = INDEX_NONE;
 	float SlowFactor = 1.f;
 	float CaptureTime = 12.f;
 	bool bWingman = false;

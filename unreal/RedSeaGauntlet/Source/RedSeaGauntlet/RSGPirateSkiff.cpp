@@ -20,7 +20,7 @@ ARSGPirateSkiff::ARSGPirateSkiff()
 	BowGun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BowGun"));
 	BowGun->SetupAttachment(Collision);
 	BowGun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BowGun->SetRelativeLocation(FVector(150.f, 0.f, 20.f));
+	BowGun->SetRelativeLocation(FVector(155.f, 0.f, 56.f));
 	BowGun->SetRelativeScale3D(FVector(0.75f));
 	MaxSpeed = 2400.f;
 	TurnRate = 78.f;
@@ -31,13 +31,16 @@ ARSGPirateSkiff::ARSGPirateSkiff()
 void ARSGPirateSkiff::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UStaticMesh* Gun = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Gun2_F.SM_Gun2_F")))
+	if (UStaticMesh* Gun = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Gun3_F.SM_Gun3_F")))
 	{
 		BowGun->SetStaticMesh(Gun);
 	}
 	if (UStaticMesh* Skiff = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Skiff2_F.SM_Skiff2_F")))
 	{
 		HullMesh->SetStaticMesh(Skiff);
+		GunnerIdx = AddCrew(TEXT("SM_CrewGunner"), FVector(155.f, 0.f, 20.f), 0.f, false, 75.f, 0.f);
+		AddCrew(TEXT("SM_CrewHelm"), FVector::ZeroVector, 0.f, false, 0.f, 0.f);
+		RifleIdx = AddCrew(TEXT("SM_CrewRifle"), FVector(-45.f, 5.f, 20.f), 0.f, true, 120.f, 1.f, 1.12f);
 	}
 	else
 	{
@@ -81,13 +84,14 @@ void ARSGPirateSkiff::TickVesselFx(float DeltaSeconds)
 	const FVector Fwd = GetActorForwardVector(), Right = GetActorRightVector();
 	for (int32 Side = -1; Side <= 1; Side += 2)
 	{
-		Fx->Spray(HullPoint(FVector(120.f, Side * 130.f, 10.f)), Fwd * Speed * 0.55f + Right * (Side * 420.f * Sp) + FVector(0, 0, 180.f * Sp), 0.6f);
+		Fx->Spray(HullPoint(FVector(140.f, Side * 150.f, 0.f)), Fwd * Speed * 0.55f + Right * (Side * 480.f * Sp) + FVector(0, 0, 130.f * Sp), 0.5f);
 	}
-	Fx->Spray(HullPoint(FVector(-340.f, 0.f, 10.f)), Fwd * Speed * 0.2f + FVector(0, 0, 200.f * Sp), 0.7f);
+	Fx->Spray(HullPoint(FVector(-360.f, 0.f, 0.f)), Fwd * Speed * 0.2f + FVector(0, 0, 140.f * Sp), 0.55f);
 }
 
 void ARSGPirateSkiff::OnVesselDestroyed()
 {
+	if (GunnerIdx != INDEX_NONE) BowGun->SetVisibility(false);
 	if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
 	{
 		Fx->Explosion(GetActorLocation() + FVector(0, 0, 120), 1.f, true);
@@ -97,7 +101,10 @@ void ARSGPirateSkiff::OnVesselDestroyed()
 void ARSGPirateSkiff::AimGun(const FVector& Target)
 {
 	const FVector L = GetActorTransform().InverseTransformPosition(Target) - BowGun->GetRelativeLocation();
-	BowGun->SetRelativeRotation(FRotator(0.f, FMath::Clamp((float)L.Rotation().Yaw, -110.f, 110.f), 0.f));
+	const float Yaw = FMath::Clamp((float)L.Rotation().Yaw, -75.f, 75.f);
+	BowGun->SetRelativeRotation(FRotator(0.f, Yaw, 0.f));
+	if (Crew.IsValidIndex(GunnerIdx)) { Crew[GunnerIdx].Yaw = Crew[GunnerIdx].WantYaw = Yaw; Crew[GunnerIdx].Comp->SetRelativeRotation(FRotator(0.f, Yaw, 0.f)); }
+	AimCrew(RifleIdx, Target);
 }
 
 void ARSGPirateSkiff::FireAtShipFx()
@@ -111,7 +118,11 @@ void ARSGPirateSkiff::FireAtShipFx()
 		Side * (bHit ? 530.f : FMath::FRandRange(800.f, 1500.f)), bHit ? FMath::FRandRange(80.f, 380.f) : 0.f));
 	AimGun(Target);
 	const FVector Muzzle = BowGun->GetComponentTransform().TransformPosition(FVector(165.f, 0.f, 79.f));
-	Fx->Tracer(Muzzle, Target, bHit, 1.f);
+	Fx->Tracer(Muzzle, Target, bHit, 0.8f);
+	if (Crew.IsValidIndex(RifleIdx) && FMath::FRand() < 0.35f)
+	{
+		Fx->Tracer(CrewMuzzle(RifleIdx), Target + FVector(FMath::FRandRange(-300.f, 300.f), 0.f, 0.f), bHit, 0.55f);
+	}
 }
 
 void ARSGPirateSkiff::ConfigureFromCareer(const FRGCareer& Career)
@@ -157,7 +168,8 @@ void ARSGPirateSkiff::FireRpg()
 		const FVector L = TargetShip->GetActorTransform().InverseTransformPosition(GetActorLocation());
 		const float Flight = FVector::Dist(GetActorLocation(), TargetShip->GetActorLocation()) / 8000.f;
 		const FVector Hit = TargetShip->HullPoint(FVector(FMath::Clamp((float)L.X, -1200.f, 1200.f) + FMath::FRandRange(-400.f, 400.f), L.Y >= 0 ? 560.f : -560.f, FMath::FRandRange(200.f, 500.f)));
-		Fx->Rocket(HullPoint(FVector(0.f, 0.f, 180.f)), Hit + TargetShip->GetActorForwardVector() * TargetShip->Speed * Flight);
+		AimCrew(RifleIdx, Hit);
+		Fx->Rocket(Crew.IsValidIndex(RifleIdx) ? CrewMuzzle(RifleIdx) : HullPoint(FVector(0.f, 0.f, 180.f)), Hit + TargetShip->GetActorForwardVector() * TargetShip->Speed * Flight);
 	}
 }
 
@@ -208,6 +220,7 @@ void ARSGPirateSkiff::Tick(float DeltaSeconds)
 			Throttle *= 0.35f;
 			Steer *= 0.4f;
 		}
+		if (Dist < 12000.f) AimGun(TargetShip->GetActorLocation());
 		if (Dist < 9000.f && FireCooldown <= 0.f && DisruptTime <= 0.f)
 		{
 			// halved to keep the original cadence (the cooldown used to tick twice per frame)
@@ -238,7 +251,7 @@ void ARSGPirateSkiff::Tick(float DeltaSeconds)
 			}
 			else if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
 			{
-				Fx->Tracer(BowGun->GetComponentTransform().TransformPosition(FVector(165.f, 0.f, 79.f)), FVector(AimPoint.X, AimPoint.Y, 0.0), false, 1.f);
+				Fx->Tracer(BowGun->GetComponentTransform().TransformPosition(FVector(165.f, 0.f, 79.f)), FVector(AimPoint.X, AimPoint.Y, 0.0), false, 0.8f);
 			}
 		}
 

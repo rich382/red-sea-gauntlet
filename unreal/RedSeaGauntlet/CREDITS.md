@@ -4,4 +4,30 @@ The following models are used under the Creative Commons Attribution 4.0 license
 
 - **Cargo ship** by hungry_drifter (https://sketchfab.com/hungry_drifter). Source: https://sketchfab.com/3d-models/cargo-ship-b7c97df584824ca682d26daabf401f87. License: CC BY 4.0. Changes: Rescaled, reoriented, hull and deck repainted with new livery, deck cargo added, roughness and metalness adjusted.
 - **Assault Boat** by tnnv (https://sketchfab.com/tnnv). Source: https://sketchfab.com/3d-models/assault-boat-0d4fca4f2e014cd7b6aefd4653b1508c. License: CC BY 4.0. Changes: Rescaled, reoriented, colour brightened, roughness adjusted.
-- **M2 Browning Machine Gun** by Ajay Kumar (https://sketchfab.com/arvansajay). Source: https://sketchfab.com/3d-models/m2-browning-machine-gun-70a737b00d7643978a1884fa026e56c4. License: CC BY 4.0. Changes: Rescaled, reoriented, textures downsized.
+- **M2 Browning Machine Gun** by Ajay Kumar (https://sketchfab.com/arvansajay). Source: https://sketchfab.com/3d-models/m2-browning-machine-gun-70a737b00d7643978a1884fa026e56c4. License: CC BY 4.0. Changes: Rescaled, reoriented, textures downsized, tripod removed in the pintle-mounted variant.
+
+## Characters
+
+The crew and guard characters (Male_Adult_12, Male_Adult_18, Military_Male_06, Police_Male_02) are derived from the Microsoft Rocketbox Avatar Library (https://github.com/microsoft/Microsoft-Rocketbox), used under the MIT license. Changes: posed, textures recoloured and downsized, converted to static meshes.
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

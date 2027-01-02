@@ -21,7 +21,7 @@ ARSGCaptainShip::ARSGCaptainShip()
 	TurretMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TurretMesh"));
 	TurretMesh->SetupAttachment(Collision);
 	TurretMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	TurretMesh->SetRelativeLocation(FVector(150.f, 270.f, 603.f));
+	TurretMesh->SetRelativeLocation(FVector(150.f, 230.f, 655.f));
 	WaterCannonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WaterCannonMesh"));
 	WaterCannonMesh->SetupAttachment(Collision);
 	WaterCannonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -44,10 +44,15 @@ void ARSGCaptainShip::BeginPlay()
 		TintFallback(FLinearColor(0.12f, 0.22f, 0.38f));
 		HullMesh->SetRelativeScale3D(FVector(44.f, 12.f, 10.f));
 	}
-	if (UStaticMesh* Turret = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Gun2_F.SM_Gun2_F")))
+	if (UStaticMesh* Turret = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Gun3_F.SM_Gun3_F")))
 	{
 		TurretMesh->SetStaticMesh(Turret);
-		TurretMesh->SetRelativeScale3D(FVector(1.3f));
+		TurretMesh->SetRelativeScale3D(FVector(0.87f));
+		GunnerIdx = AddCrew(TEXT("SM_GuardGunner"), FVector(150.f, 230.f, 603.f), 0.f, false, 180.f, 0.f);
+		FirstGuard = AddCrew(TEXT("SM_GuardRifle"), FVector(-900.f, 300.f, 603.f), 90.f, true, 100.f, 0.6f, 1.75f);
+		AddCrew(TEXT("SM_GuardRifle"), FVector(800.f, -310.f, 813.f), -90.f, true, 100.f, 0.6f, 1.75f);
+		AddCrew(TEXT("SM_GuardRifle"), FVector(-250.f, -310.f, 603.f), -90.f, true, 100.f, 0.6f, 1.75f);
+		AddCrew(TEXT("SM_GuardReady"), FVector(1300.f, 310.f, 603.f), 60.f, true, 90.f, 0.6f, 1.75f);
 	}
 	if (UStaticMesh* Cannon = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Cannon2_F.SM_Cannon2_F")))
 	{
@@ -77,12 +82,12 @@ void ARSGCaptainShip::TickVesselFx(float DeltaSeconds)
 	{
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
-			for (int32 I = 0; I < 3; ++I)
+			for (int32 I = 0; I < 2; ++I)
 			{
 				const float X = FMath::FRandRange(2300.f, 3100.f);
 				const float Y = 530.f * FMath::Clamp(1.f - (X - 1000.f) / 2350.f, 0.f, 1.f) + 40.f;
-				const FVector Out = GetActorRightVector() * (Side * FMath::FRandRange(250.f, 500.f)) + GetActorForwardVector() * Speed * 0.85f + FVector(0, 0, FMath::FRandRange(150.f, 320.f));
-				Fx->Spray(HullPoint(FVector(X, Side * Y, 30.f)), Out, 1.5f);
+				const FVector Out = GetActorRightVector() * (Side * FMath::FRandRange(250.f, 500.f)) + GetActorForwardVector() * Speed * 0.85f + FVector(0, 0, FMath::FRandRange(100.f, 220.f));
+				Fx->Spray(HullPoint(FVector(X, Side * Y, 0.f)), Out, 1.3f);
 			}
 		}
 	}
@@ -95,6 +100,11 @@ void ARSGCaptainShip::OnVesselDestroyed()
 		Fx->Explosion(HullPoint(FVector(-900.f, 150.f, 750.f)), 2.2f);
 		Fx->Explosion(HullPoint(FVector(1100.f, 200.f, 750.f)), 1.6f);
 	}
+}
+
+void ARSGCaptainShip::AimGuards(const FVector& Target)
+{
+	AimAllCrew(Target);
 }
 
 void ARSGCaptainShip::FireShotFx(const FVector& Target, bool bForceHit)
@@ -239,6 +249,19 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	DistanceTravelled += FMath::Max(0.f, Speed) * DeltaSeconds;
+	if (Crew.IsValidIndex(GunnerIdx))
+	{
+		const float GunYaw = TurretMesh->GetRelativeRotation().Yaw;
+		Crew[GunnerIdx].Yaw = Crew[GunnerIdx].WantYaw = GunYaw;
+		Crew[GunnerIdx].Comp->SetRelativeRotation(FRotator(0.f, GunYaw, 0.f));
+	}
+	GuardClock -= DeltaSeconds;
+	if (GuardClock <= 0.f && !bScripted)
+	{
+		GuardClock = 0.5f;
+		if (ARSGPirateSkiff* Threat = NearestSkiff(GetActorLocation(), 12000.f, DefenseLevel > 0)) AimGuards(Threat->GetActorLocation());
+		else for (FRSGCrew& K : Crew) if (K.bAims) K.WantYaw = K.RestYaw;
+	}
 	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
 	WaterCooldown = FMath::Max(0.f, WaterCooldown - DeltaSeconds);
 	FlareCooldown = FMath::Max(0.f, FlareCooldown - DeltaSeconds);
@@ -299,7 +322,12 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 			AutoFireClock = 0.6f / SecurityLevel;
 			const bool bHit = FMath::FRand() < 0.6f;
 			const FVector L = GetActorTransform().InverseTransformPosition(K->GetActorLocation());
-			const FVector From = HullPoint(FVector(FMath::Clamp((float)L.X, -1200.f, 1200.f), L.Y > 0 ? 450.f : -450.f, 900.f));
+			FVector From = HullPoint(FVector(FMath::Clamp((float)L.X, -1200.f, 1200.f), L.Y > 0 ? 450.f : -450.f, 900.f));
+			if (FirstGuard != INDEX_NONE)
+			{
+				const int32 G = FirstGuard + (L.Y > 0 ? 0 : (L.X > 300.f ? 1 : 2));
+				From = CrewMuzzle(G);
+			}
 			if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->Tracer(From, K->GetActorLocation() + (bHit ? FVector(0, 0, 60) : FVector(FMath::FRandRange(-600.f, 600.f), FMath::FRandRange(-600.f, 600.f), 0)), bHit, 0.8f);
 			if (bHit) { K->ApplyDamage(10.f); if (K->bDead) ++SkiffsDefeated; }
 		}

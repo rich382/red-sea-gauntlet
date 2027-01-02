@@ -305,8 +305,8 @@ void ARSGGameMode::TogglePause()
 
 namespace
 {
-	constexpr int32 NumShots = 7;
-	const TCHAR* ShotNames[NumShots] = { TEXT("01-captain-bridge-deck"), TEXT("02-pirate-skiff-attack"), TEXT("03-hero-cargo-ocean"), TEXT("04-combat"), TEXT("05-explosion"), TEXT("06-flares"), TEXT("07-water-cannon") };
+	constexpr int32 NumShots = 9;
+	const TCHAR* ShotNames[NumShots] = { TEXT("01-captain-bridge-deck"), TEXT("02-pirate-skiff-attack"), TEXT("03-hero-cargo-ocean"), TEXT("04-combat"), TEXT("05-explosion"), TEXT("06-flares"), TEXT("07-water-cannon"), TEXT("08-crew"), TEXT("09-guards") };
 }
 
 void ARSGGameMode::StageShot(int32 Index)
@@ -337,12 +337,19 @@ void ARSGGameMode::StageShot(int32 Index)
 		K->Speed = Ship->Speed;
 	};
 	if (Index == 1) Place(PlayerSkiff, FVector(-2600, 3000, 0), -6.f);
-	if (Index >= 3 && Index != 5)
+	if (Index == 8) Ship->AimPoint = FVector(6000, 9000, 0);
+	if (Index >= 3 && Index != 5 && Index != 8)
 	{
 		SpawnWave(3);
 		CalloutTime = 0.f;
 		const FVector Offs[3] = { FVector(2200, 2800, 0), FVector(3800, 3600, 0), FVector(200, 3400, 0) };
 		for (int32 I = 0; I < EnemySkiffs.Num() && I < 3; ++I) Place(EnemySkiffs[I], Offs[I], -8.f + I * 4.f);
+		if (Index == 7 && EnemySkiffs.Num() >= 3)
+		{
+			Place(EnemySkiffs[0], FVector(-1500, 2600, 0), -10.f);
+			Place(EnemySkiffs[1], FVector(-9000, 9000, 0), 0.f);
+			Place(EnemySkiffs[2], FVector(-9500, -9000, 0), 0.f);
+		}
 		if (Index == 6 && EnemySkiffs.Num() >= 3)
 		{
 			Place(EnemySkiffs[0], FVector(2600, -3200, 0), 5.f);
@@ -360,7 +367,7 @@ void ARSGGameMode::StageShot(int32 Index)
 	}
 	if (ShotCam)
 	{
-		ShotCam->GetCameraComponent()->SetFieldOfView(Index == 0 || Index == 5 ? 75.f : 65.f);
+		ShotCam->GetCameraComponent()->SetFieldOfView(Index == 0 || Index == 5 ? 75.f : (Index >= 7 ? 55.f : 65.f));
 		UpdateShotCamera();
 		PC->SetViewTarget(ShotCam);
 	}
@@ -379,7 +386,7 @@ void ARSGGameMode::UpdateShotCamera()
 	case 1:
 	{
 		const FVector K = PlayerSkiff ? FVector(PlayerSkiff->GetActorLocation().X, PlayerSkiff->GetActorLocation().Y, 0) : S;
-		CamLoc = K + FVector(-1500, 700, 420); LookAt = FMath::Lerp(K, S, 0.3f) + FVector(900, 0, 150); break;
+		CamLoc = K + FVector(-1250, 600, 430); LookAt = FMath::Lerp(K, S, 0.25f) + FVector(700, 0, 150); break;
 	}
 	case 2: CamLoc = S + FVector(5600, 4800, 1100); LookAt = S + FVector(-300, 0, 700); break;
 	case 4:
@@ -389,6 +396,12 @@ void ARSGGameMode::UpdateShotCamera()
 	}
 	case 5: CamLoc = S + FVector(-8500, 2500, 1800); LookAt = S + FVector(-1500, 0, 1800); break;
 	case 6: CamLoc = S + FVector(6500, -5500, 1600); LookAt = S + FVector(2200, -1600, 300); break;
+	case 7:
+	{
+		const FVector K = EnemySkiffs.Num() > 0 && EnemySkiffs[0] ? FVector(EnemySkiffs[0]->GetActorLocation().X, EnemySkiffs[0]->GetActorLocation().Y, 0) : S;
+		CamLoc = K + FVector(620, 620, 330); LookAt = K + FVector(-20, 0, 90); break;
+	}
+	case 8: CamLoc = S + FVector(900, 1000, 1000); LookAt = S + FVector(0, 200, 700); break;
 	default: CamLoc = S + FVector(-3800, 7200, 1500); LookAt = S + FVector(600, 1400, 700); break;
 	}
 	ShotCam->SetActorLocationAndRotation(CamLoc, (LookAt - CamLoc).Rotation());
@@ -437,13 +450,14 @@ void ARSGGameMode::TickScreenshot(float Dt)
 	if (Fx && !bShotTaken && Left < 3.f)
 	{
 		const bool bThree = PlayerShip && EnemySkiffs.Num() >= 3;
-		if (ScreenshotStep == 1 && PlayerSkiff && TargetShip && Once(1, 0.3f))
-			Fx->Rocket(PlayerSkiff->HullPoint(FVector(0, 0, 180)), TargetShip->HullPoint(FVector(600, 560, 300)));
+		if (ScreenshotStep == 7 && bThree) EnemySkiffs[0]->AimGun(PlayerShip->HullPoint(FVector(1500, 500, 200)));
+		if (ScreenshotStep == 8 && PlayerShip) PlayerShip->AimGuards(PlayerShip->HullPoint(FVector(2500, 4000, 0)));
+		if (ScreenshotStep == 3 && bThree) PlayerShip->AimGuards(EnemySkiffs[0]->GetActorLocation());
 		if (ScreenshotStep == 3 && bThree)
 		{
 			if (Once(1, 1.3f)) PlayerShip->FireFlares();
 			if (Once(2, 0.5f)) EnemySkiffs[2]->ApplyDamage(100000.f);
-			if (Once(4, 2.6f)) Fx->Explosion(EnemySkiffs[1]->GetActorLocation() + FVector(-2500, 2500, 100), 1.f, true);
+			if (Once(4, 2.6f)) Fx->Explosion(EnemySkiffs[1]->GetActorLocation() + FVector(1500, -1200, 100), 0.8f, true);
 		}
 		if (ScreenshotStep == 4 && bThree && Once(1, 0.35f)) EnemySkiffs[2]->ApplyDamage(100000.f);
 		if (ScreenshotStep == 5 && PlayerShip && Once(1, 1.5f)) PlayerShip->FireFlares();
@@ -454,6 +468,7 @@ void ARSGGameMode::TickScreenshot(float Dt)
 		{
 			ShotFxClock = 0.1f;
 			if (ScreenshotStep == 1 && PlayerSkiff) PlayerSkiff->FireAtShipFx();
+			if (ScreenshotStep == 7 && bThree && Left < 0.25f) EnemySkiffs[0]->FireAtShipFx();
 			if (ScreenshotStep == 3 && bThree)
 			{
 				PlayerShip->AimPoint = EnemySkiffs[0]->GetActorLocation();

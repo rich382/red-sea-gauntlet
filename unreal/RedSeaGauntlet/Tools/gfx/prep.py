@@ -247,13 +247,35 @@ def probe():
     q = p[f].reshape(-1, 3); n = np.repeat(c / np.linalg.norm(c, axis=1, keepdims=True), 3, 0)
     glb.write_glb(os.path.join(OUT, 'SM_Probe.glb'), [('probe', fix_winding(dict(p=q, n=n, uv=np.zeros((len(q), 2)), f=np.arange(len(q)).reshape(-1, 3))))])
 
+def crew():
+    # pre-posed Rocketbox characters (see CREDITS.md)
+    D = os.path.join(HERE, 'crew')
+    for k, rough in json.load(open(os.path.join(D, 'crew.json'))).items():
+        A = arr(Image.open(os.path.join(D, k + '_A.jpg')))
+        if rough is None:
+            O = arr(Image.open(os.path.join(D, k + '_O.png'))); N = np.ones((64, 64, 3)) * [.5, .5, 1]
+        else:
+            N = arr(Image.open(os.path.join(D, k + '_N.jpg'))).copy()
+            N[..., 1] = 1 - N[..., 1]  # OpenGL -> DirectX
+            O = np.ones((64, 64, 3)) * [1, rough, 0]
+        pbr(k, (A, O, N))
+    z = np.load(os.path.join(D, 'crew.npz')); M = {}
+    for key in z.files:
+        name, mat, a = key.split('|')
+        M.setdefault(name, {}).setdefault(mat, {})[a] = z[key].astype(np.int64 if a == 'f' else float)
+    for name, parts in M.items():
+        emit(name, [(k, fix_winding(m)) for k, m in parts.items()])
+
 if __name__ == '__main__':
     probe()
     S = 70 / 127.07
     model('ship', 'SM_Ship2', '+x', (3.1, 39.3, 13.55), S, grade_ship, rough_min=.45, metal_max=.35, post=dress_ship)
     model('skiff', 'SM_Skiff2', '+z', (0, 0, 3.5), 7.0 / 402.4, grade_skiff, rough_min=.5)
     # pivot under the receiver, on the ground; enlarged for readability
-    model('gun', 'SM_Gun2', '-x', (.3, -.38, 0), 1.25, None, rough_min=.35, size=512)
+    gun = model('gun', 'SM_Gun2', '-x', (.3, -.38, 0), 1.25, None, rough_min=.35, size=512)
+    # tripod removed for the pintle-mounted version
+    emit('SM_Gun3', [(k, m) for k, m in gun if k not in ('gun1', 'gun8', 'gun9')])
+    crew()
     cannon(); coast(); water_tex(); foam_tex(); save(extras.fx_atlas(), 'T_FxSheet')
     json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
     print('PREP OK')
