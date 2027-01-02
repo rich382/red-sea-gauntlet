@@ -54,6 +54,10 @@ public:
 	void Spray(const FVector& At, const FVector& Vel, float Scale = 1.f);
 	void WaterJet(const FVector& From, const FVector& To, AActor* Source = nullptr, AActor* Target = nullptr);
 	void Flares(const FVector& From, const FVector& Fwd = FVector::ForwardVector, const FVector& Inherit = FVector::ZeroVector);
+	// close-range effects for the deck fight
+	void GunShot(const FVector& From, const FVector& To, float Scale, bool bTracer, bool bFirstPerson);
+	// Kind: 0 metal/wood, 1 body, 2 water
+	void BulletHit(const FVector& At, const FVector& Normal, int32 Kind);
 	void ClearAll();
 
 	// camera shake impulse 0..1, consumed by the player's camera

@@ -2,6 +2,9 @@
 #include "RSGGameInstance.h"
 #include "RSGGameMode.h"
 #include "RSGTypes.h"
+#include "Components/InputComponent.h"
+#include "Engine/World.h"
+#include "InputCoreTypes.h"
 
 ARSGPlayerController::ARSGPlayerController()
 {
@@ -12,25 +15,57 @@ ARSGPlayerController::ARSGPlayerController()
 void ARSGPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	SetDeckInput(false);
+}
+
+void ARSGPlayerController::SetDeckInput(bool bDeck)
+{
+	bShowMouseCursor = !bDeck;
+	bEnableClickEvents = !bDeck;
+	if (bDeck)
+	{
+		FInputModeGameOnly Mode;
+		Mode.SetConsumeCaptureMouseDown(false);
+		SetInputMode(Mode);
+		return;
+	}
 	FInputModeGameAndUI Mode;
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	Mode.SetHideCursorDuringCapture(false);
 	SetInputMode(Mode);
 }
 
+void ARSGPlayerController::OnDrill()
+{
+	URSGGameInstance* GI = Cast<URSGGameInstance>(GetGameInstance());
+	ARSGGameMode* GM = Cast<ARSGGameMode>(GetWorld()->GetAuthGameMode());
+	if (GI && GM && GI->Flow == ERSGFlow::Armory && GI->Career.Role == ERSGRole::Captain) GM->StartDrill();
+}
+
+void ARSGPlayerController::OnAbandon()
+{
+	URSGGameInstance* GI = Cast<URSGGameInstance>(GetGameInstance());
+	ARSGGameMode* GM = Cast<ARSGGameMode>(GetWorld()->GetAuthGameMode());
+	if (GI && GM && GI->Flow == ERSGFlow::Paused && GM->IsOnDeck()) GM->AbandonDeck();
+}
+
 void ARSGPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindAction(TEXT("Confirm"), IE_Pressed, this, &ARSGPlayerController::OnConfirm);
-	InputComponent->BindAction(TEXT("CaptainMode"), IE_Pressed, this, &ARSGPlayerController::OnCaptain);
-	InputComponent->BindAction(TEXT("PirateMode"), IE_Pressed, this, &ARSGPlayerController::OnPirate);
-	InputComponent->BindAction(TEXT("Pause"), IE_Pressed, this, &ARSGPlayerController::OnPause);
+	// these keys are shared with the deck fight, which polls them directly
+	InputComponent->BindAction(TEXT("CaptainMode"), IE_Pressed, this, &ARSGPlayerController::OnCaptain).bConsumeInput = false;
+	InputComponent->BindAction(TEXT("PirateMode"), IE_Pressed, this, &ARSGPlayerController::OnPirate).bConsumeInput = false;
+	InputComponent->BindAction(TEXT("Pause"), IE_Pressed, this, &ARSGPlayerController::OnPause).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARSGPlayerController::OnPause).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ARSGPlayerController::OnAbandon).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &ARSGPlayerController::OnDrill).bConsumeInput = false;
 	InputComponent->BindAction(TEXT("SaveGame"), IE_Pressed, this, &ARSGPlayerController::OnSave);
 	InputComponent->BindAction(TEXT("LoadGame"), IE_Pressed, this, &ARSGPlayerController::OnLoad);
-	InputComponent->BindKey(EKeys::Up, IE_Pressed, this, &ARSGPlayerController::OnArmoryUp);
-	InputComponent->BindKey(EKeys::Down, IE_Pressed, this, &ARSGPlayerController::OnArmoryDown);
+	InputComponent->BindKey(EKeys::Up, IE_Pressed, this, &ARSGPlayerController::OnArmoryUp).bConsumeInput = false;
+	InputComponent->BindKey(EKeys::Down, IE_Pressed, this, &ARSGPlayerController::OnArmoryDown).bConsumeInput = false;
 	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ARSGPlayerController::OnBuy);
-	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARSGPlayerController::OnRepair);
+	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARSGPlayerController::OnRepair).bConsumeInput = false;
 }
 
 void ARSGPlayerController::OnConfirm()
@@ -97,6 +132,8 @@ void ARSGPlayerController::OnLoad()
 {
 	if (URSGGameInstance* GI = Cast<URSGGameInstance>(GetGameInstance()))
 	{
+		ARSGGameMode* GM = Cast<ARSGGameMode>(GetWorld()->GetAuthGameMode());
+		if (GM && GM->DeckPhase != 0) return;
 		GI->LoadCareer(1);
 	}
 }

@@ -22,6 +22,8 @@ public:
 	UPROPERTY() FString ResultText;
 	UPROPERTY() int32 LastPayout = 0;
 	UPROPERTY() bool bScreenshotRun = false;
+	bool bDeckTest = false;
+	int32 DeckBonus = 0;
 
 	void StartCareer(ERSGRole Role);
 	bool SaveCareer(int32 Slot = 0);

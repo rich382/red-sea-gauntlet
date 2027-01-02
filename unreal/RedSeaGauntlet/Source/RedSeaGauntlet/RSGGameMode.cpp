@@ -15,6 +15,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "RSGFx.h"
+#include "RSGDeckFight.h"
 #include "GameFramework/PlayerController.h"
 
 ARSGGameMode::ARSGGameMode()
@@ -35,6 +36,7 @@ void ARSGGameMode::BeginPlay()
 	Super::BeginPlay();
 	Ocean = URSGWorldSetup::EnsureMaritimeWorld(GetWorld());
 	SpawnShowcase();
+	bDeckAssets = ARSGDeckFight::AssetsAvailable();
 	if (URSGGameInstance* Inst = GI())
 	{
 		if (Inst->bScreenshotRun)
@@ -85,6 +87,7 @@ void ARSGGameMode::SpawnShowcase()
 
 void ARSGGameMode::ClearMissionActors()
 {
+	ClearDeck();
 	for (ARSGPirateSkiff* Skiff : EnemySkiffs)
 	{
 		if (Skiff)
@@ -122,6 +125,9 @@ void ARSGGameMode::StartMission()
 	ActiveContract = Inst->CurrentContract();
 	NextWave = 0;
 	MissionTime = 0.f;
+	DeckFights = 0;
+	bBoarderSent = false;
+	Inst->DeckBonus = 0;
 	Callout = TEXT("ALL AHEAD — PIRATE WATERS");
 	CalloutTime = 3.5f;
 	Inst->Flow = ERSGFlow::Mission;
@@ -147,6 +153,7 @@ void ARSGGameMode::SpawnCaptainMission()
 	PlayerShip->ConfigureFromCareer(GI()->Career);
 	PlayerShip->bPlayerControlledVessel = true;
 	PlayerShip->Throttle = 0.7f;
+	PlayerShip->bCanBeBoarded = bDeckAssets && !GI()->bScreenshotRun;
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->Possess(PlayerShip);
@@ -223,6 +230,7 @@ void ARSGGameMode::SpawnWave(int32 Count)
 	}
 	Callout = FString::Printf(TEXT("WAVE %d/%d — SKIFFS INBOUND"), NextWave, ActiveContract.TotalWaves);
 	CalloutTime = 3.2f;
+	if (PlayerShip->bCanBeBoarded && !bBoarderSent && NextWave >= 2) SpawnBoarder();
 }
 
 void ARSGGameMode::TickCaptainMission(float Dt)
@@ -238,7 +246,12 @@ void ARSGGameMode::TickCaptainMission(float Dt)
 		++NextWave;
 		SpawnWave(Count);
 	}
-	if (PlayerShip->bDead || PlayerShip->BoardingThreat >= 99.f)
+	if (PlayerShip->bBoarded && !PlayerShip->bDead)
+	{
+		BeginBoarding();
+		return;
+	}
+	if (PlayerShip->bDead || (!bDeckAssets && PlayerShip->BoardingThreat >= 99.f))
 	{
 		GI()->ApplyMissionResult(false, PlayerShip->Health, PlayerShip->SkiffsDefeated, TEXT("Hull lost"));
 		return;
@@ -290,15 +303,18 @@ void ARSGGameMode::TogglePause()
 {
 	if (URSGGameInstance* Inst = GI())
 	{
+		ARSGPlayerController* PC = Cast<ARSGPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
 		if (Inst->Flow == ERSGFlow::Mission)
 		{
 			Inst->Flow = ERSGFlow::Paused;
+			if (PC && DeckFight) PC->SetDeckInput(false);
 			UGameplayStatics::SetGamePaused(this, true);
 		}
 		else if (Inst->Flow == ERSGFlow::Paused)
 		{
 			Inst->Flow = ERSGFlow::Mission;
 			UGameplayStatics::SetGamePaused(this, false);
+			if (PC && DeckFight) PC->SetDeckInput(true);
 		}
 	}
 }
@@ -510,6 +526,12 @@ void ARSGGameMode::Tick(float DeltaSeconds)
 		}
 		TickScreenshot(DeltaSeconds);
 		return;
+	}
+	if (Inst->bDeckTest) TickDeckTest(DeltaSeconds);
+	if (DeckPhase != 0 || DeckFade > 0.f)
+	{
+		if (Inst->Flow == ERSGFlow::Mission) TickDeck(DeltaSeconds);
+		if (DeckPhase != 0) return;
 	}
 	if (Inst->Flow == ERSGFlow::Mission)
 	{

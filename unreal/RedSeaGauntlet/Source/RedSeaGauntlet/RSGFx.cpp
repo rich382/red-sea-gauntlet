@@ -146,6 +146,58 @@ void ARSGFx::Tracer(const FVector& From, const FVector& To, bool bHit, float Sca
 	Flash(From + Dir * 80.f, FireCol, 120.f * Scale, 1200.f, 0.06f);
 }
 
+void ARSGFx::GunShot(const FVector& From, const FVector& To, float Scale, bool bTracer, bool bFirstPerson)
+{
+	const FVector D = To - From;
+	const float Dist = D.Size();
+	if (Dist < 5.f) return;
+	const FVector Dir = D / Dist;
+	{
+		FRSGParticle& M = Add(true, FxMuzzle, From + Dir * 4.f * Scale, FVector::ZeroVector, 0.05f, 16.f * Scale, 22.f * Scale, FireCol);
+		M.Gain = bFirstPerson ? 5.f : 9.f; M.Heat = 0.3f; M.DepthFade = 2.f; M.MinPx = bFirstPerson ? 0.f : 0.012f;
+	}
+	if (!bFirstPerson)
+	{
+		FRSGParticle& M2 = Add(true, FxStreak, From + Dir * 18.f * Scale, Dir * 50.f, 0.05f, 12.f * Scale, 14.f * Scale, TracerCol);
+		M2.Stretch = 40.f * Scale; M2.Gain = 8.f; M2.Heat = 0.3f; M2.DepthFade = 4.f;
+	}
+	if (bTracer && Dist > 150.f)
+	{
+		const float Speed = 22000.f;
+		FRSGParticle& T = Add(true, FxStreak, From, Dir * Speed, FMath::Max(0.03f, Dist / Speed), 3.5f, 3.f, TracerCol);
+		T.Stretch = FMath::Min(350.f, Dist); T.Gain = 7.f; T.Heat = 0.3f; T.OnDeath = 9; T.FadeOut = 0.f; T.MinPx = 0.0018f; T.DepthFade = 5.f;
+	}
+	if (FMath::FRand() < (bFirstPerson ? 0.5f : 0.3f))
+	{
+		FRSGParticle& S = Add(false, FxWisp, From + Dir * 8.f, Dir * 60.f + FVector(0, 0, 30), Rnd(0.4f, 0.7f), 8.f * Scale, 40.f * Scale, WithA(SmokeLit, 0.08f));
+		S.Drag = 2.f; S.Erode1 = 0.3f; S.Soft = 0.6f; S.DepthFade = 6.f;
+	}
+	Flash(From + Dir * 20.f, FireCol, bFirstPerson ? 6.f : 25.f, 700.f, 0.05f);
+}
+
+void ARSGFx::BulletHit(const FVector& At, const FVector& Normal, int32 Kind)
+{
+	if (Kind == 2) { Splash(At, 0.35f); return; }
+	const FVector O = At + Normal * 4.f;
+	if (Kind == 1)
+	{
+		FRSGParticle& S = Puff(O, Normal * 120.f + RndDir() * 40.f, Rnd(0.25f, 0.4f), 10.f, 38.f, FLinearColor(0.35f, 0.03f, 0.02f, 0.7f));
+		S.Drag = 4.f; S.DepthFade = 6.f; S.FadeIn = 0.02f;
+		return;
+	}
+	for (int32 I = 0; I < 5; ++I)
+	{
+		FRSGParticle& P = Add(true, FxStreak, O, (Normal + RndDir() * 0.8f).GetSafeNormal() * Rnd(250, 700), Rnd(0.1f, 0.25f), 2.2f, 1.5f, TracerCol);
+		P.Stretch = 18.f; P.Acc.Z = -980.f; P.Gain = 9.f; P.MinPx = 0.0012f; P.DepthFade = 3.f;
+	}
+	{
+		FRSGParticle& G = Add(true, FxMuzzle, O, FVector::ZeroVector, 0.06f, 14.f, 22.f, FireCol);
+		G.Gain = 7.f; G.Heat = 0.4f; G.DepthFade = 3.f; G.MinPx = 0.006f;
+	}
+	FRSGParticle& S = Puff(O, Normal * 90.f + FVector(0, 0, 30), Rnd(0.5f, 0.9f), 10.f, 45.f, Grey(0.35f, 0.4f));
+	S.Drag = 3.f; S.DepthFade = 6.f;
+}
+
 void ARSGFx::Rocket(const FVector& From, const FVector& To)
 {
 	const FVector D = To - From;
@@ -522,7 +574,7 @@ void ARSGFx::BuildSection(int32 Section, bool bGlow, const FVector& Cam, const F
 		float Alpha = P.Color.A;
 		if (P.FadeIn > 0.f) Alpha *= FMath::Min(1.f, T / P.FadeIn);
 		if (P.FadeOut > 0.f) Alpha *= FMath::Min(1.f, (1.f - T) / P.FadeOut);
-		if (!bGlow) Alpha *= FMath::Clamp((Dist - 100.f - Size * 0.3f) / FMath::Max(400.f, Size * 1.5f), 0.f, 1.f);
+		if (!bGlow && P.DepthFade > 8.f) Alpha *= FMath::Clamp((Dist - 100.f - Size * 0.3f) / FMath::Max(400.f, Size * 1.5f), 0.f, 1.f);
 		float Gain = P.Gain;
 		if (P.Flicker > 0.f)
 		{

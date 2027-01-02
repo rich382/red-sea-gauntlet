@@ -178,6 +178,7 @@ void ARSGPirateSkiff::ApplyKnockback(const FVector& Impulse)
 	const float Resist = 1.f - Stats.KnockbackResist;
 	AddActorWorldOffset(Impulse * Resist * 0.35f, true);
 	Speed *= 0.45f;
+	if (bLatched) { bLatched = false; RelatchDelay = 4.f; }
 }
 
 void ARSGPirateSkiff::Disrupt(float Seconds)
@@ -202,6 +203,53 @@ void ARSGPirateSkiff::Tick(float DeltaSeconds)
 			Super::Tick(DeltaSeconds);
 			return;
 		}
+	}
+
+	if (bMoored)
+	{
+		Throttle = 0.f; Steer = 0.f; Speed = 0.f;
+		ApplyWaveMotion(DeltaSeconds);
+		return;
+	}
+	RelatchDelay = FMath::Max(0.f, RelatchDelay - DeltaSeconds);
+	if (bBoarder && bIsAI && TargetShip.IsValid() && !bDead)
+	{
+		const FRotator ShipYaw(0.f, TargetShip->GetActorRotation().Yaw, 0.f);
+		const FVector Slot = TargetShip->GetActorLocation() + ShipYaw.RotateVector(FVector(LatchX, LatchSide * 780.f, 0.f));
+		FVector To = Slot - GetActorLocation(); To.Z = 0.f;
+		const float Gap = To.Size();
+		if (!bLatched && Gap < 650.f && RelatchDelay <= 0.f && DisruptTime <= 0.f) bLatched = true;
+		if (bLatched && DisruptTime > 0.f) { bLatched = false; RelatchDelay = 2.f; }
+		if (bLatched)
+		{
+			const FVector Cur = GetActorLocation();
+			FVector Next = FMath::VInterpTo(Cur, Slot, DeltaSeconds, 4.f);
+			Next.Z = Cur.Z;
+			SetActorLocationAndRotation(Next, FRotator(GetActorRotation().Pitch, ShipYaw.Yaw, GetActorRotation().Roll));
+			Speed = TargetShip->Speed;
+			Steer = 0.f;
+			ApplyWaveMotion(DeltaSeconds);
+			TickVesselFx(DeltaSeconds);
+			AimGun(TargetShip->GetActorLocation());
+			FireCooldown -= DeltaSeconds;
+			if (FireCooldown <= 0.f) { FireCooldown = 0.6f; FireAtShipFx(); }
+			return;
+		}
+		// lead the target so the skiff closes from astern; drop back if it overshoots
+		const FVector ShipFwd = ShipYaw.Vector();
+		const float Ahead = FVector::DotProduct(To, ShipFwd);
+		const bool bOvershot = Ahead < -200.f && TargetShip->Speed > 400.f;
+		const FVector Lead = To + ShipFwd * (bOvershot ? 1500.f : (Ahead < 0.f ? 0.f : FMath::Min(Gap, 1500.f)));
+		Steer = FMath::Clamp((float)FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, Lead.Rotation().Yaw) / 30.f, -1.f, 1.f);
+		const float Match = FMath::Clamp(TargetShip->Speed / FMath::Max(1.f, MaxSpeed), 0.f, 1.f);
+		float Want = bOvershot ? Match * 0.6f : FMath::Clamp(Match + Gap / 1500.f, 0.3f, 1.f);
+		if (RelatchDelay > 0.f) Want = Match * 0.8f;
+		else if (!bOvershot) Want = FMath::Min(1.f, FMath::Max(Want * SlowFactor, Match + 0.15f));
+		Throttle = Want;
+		if (DisruptTime > 0.f) Throttle *= 0.35f;
+		DisruptTime = FMath::Max(0.f, DisruptTime - DeltaSeconds);
+		Super::Tick(DeltaSeconds);
+		return;
 	}
 
 	if (bIsAI && TargetShip.IsValid() && !bDead)

@@ -87,6 +87,9 @@ void ARSGHUD::DrawHUD()
 			const FLinearColor C = (I == GI->ArmoryCursor) ? FLinearColor(1.f, 0.9f, 0.45f) : FLinearColor(0.85f, 0.88f, 0.9f);
 			Text(FString::Printf(TEXT("%s  %s   Lv %d/%d   %s"), I == GI->ArmoryCursor ? TEXT(">") : TEXT(" "), *D.Name, Lvl, D.MaxLevel, Lvl >= D.MaxLevel ? TEXT("MAX") : *FString::Printf(TEXT("$%d"), Cost)), 84.f, 200.f + I * 28.f, C, Small);
 		}
+		if (Defs.IsValidIndex(GI->ArmoryCursor)) Text(Defs[GI->ArmoryCursor].Description, 84.f, 212.f + Defs.Num() * 28.f, FLinearColor(0.7f, 0.78f, 0.84f), Small);
+		if (GI->Career.Role == ERSGRole::Captain && GI->Flow == ERSGFlow::Armory)
+			Text(TEXT("[G]  Boarding drill  -  practice defending the deck on foot"), 84.f, H - 124.f, FLinearColor(1.f, 0.8f, 0.45f), Small);
 		Text(TEXT("[Up/Down] select   [B] buy   [R] repair   [Enter] sail   [F5] save"), 84.f, H - 90.f, FLinearColor(0.7f, 0.78f, 0.84f), Small);
 		Text(GI->StatusLine, 84.f, H - 64.f, FLinearColor(0.6f, 0.85f, 1.f), Small);
 		if (GI->Flow == ERSGFlow::Result)
@@ -95,6 +98,13 @@ void ARSGHUD::DrawHUD()
 			Text(GI->ResultText, W * 0.5f - 250.f, H * 0.42f, GI->bVictory ? FLinearColor(0.5f, 1.f, 0.6f) : FLinearColor(1.f, 0.45f, 0.4f), Small);
 			Text(TEXT("[Enter] return to armory"), W * 0.5f - 120.f, H * 0.48f, FLinearColor::White, Small);
 		}
+		return;
+	}
+
+	if (GM && GM->IsOnDeck())
+	{
+		DrawDeckHUD(GM, GI->Flow == ERSGFlow::Paused);
+		DrawDeckOverlay(GM);
 		return;
 	}
 
@@ -134,7 +144,15 @@ void ARSGHUD::DrawHUD()
 	{
 		for (ARSGPirateSkiff* K : GM->EnemySkiffs)
 		{
-			if (K && !K->bDead) Marker(K->GetActorLocation() + FVector(0, 0, 250), Hostile, K->Health / FMath::Max(1.f, K->MaxHealth), FVector::Dist2D(K->GetActorLocation(), GM->PlayerShip->GetActorLocation()));
+			if (!K || K->bDead) continue;
+			const FLinearColor Mark = K->bBoarder ? FLinearColor(1.f, 0.85f, 0.1f, 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 10.f)) : Hostile;
+			Marker(K->GetActorLocation() + FVector(0, 0, 250), Mark, K->Health / FMath::Max(1.f, K->MaxHealth), FVector::Dist2D(K->GetActorLocation(), GM->PlayerShip->GetActorLocation()));
+			if (K->bBoarder)
+			{
+				const FString Warn = K->bLatched ? TEXT("BOARDERS ON THE HULL!  Blast them off with [Q] or [F]") : TEXT("BOARDING SKIFF INBOUND (yellow marker)  -  sink it before it latches on");
+				DrawPanel(W * 0.5f - 260.f, 166.f, 520.f, 36.f);
+				Text(Warn, W * 0.5f - 245.f, 175.f, FLinearColor(1.f, 0.85f, 0.2f), Small);
+			}
 		}
 		ARSGCaptainShip* Ship = GM->PlayerShip;
 		DrawPanel(24.f, 24.f, 320.f, 92.f);
@@ -195,4 +213,5 @@ void ARSGHUD::DrawHUD()
 		Text(TEXT("PAUSED"), W * 0.5f - 50.f, H * 0.47f, FLinearColor::White, Font);
 		Text(TEXT("[Esc] resume"), W * 0.5f - 60.f, H * 0.52f, FLinearColor(0.8f, 0.85f, 0.9f), Small);
 	}
+	if (GM) DrawDeckOverlay(GM);
 }

@@ -9,6 +9,7 @@ void URSGGameInstance::Init()
 	Super::Init();
 	Career = RSG::NewCareer(ERSGRole::Captain);
 	bScreenshotRun = FParse::Param(FCommandLine::Get(), TEXT("RSGShot"));
+	bDeckTest = FParse::Param(FCommandLine::Get(), TEXT("RSGDeckTest"));
 	if (UGameplayStatics::DoesSaveGameExist(TEXT("RSG_Auto"), 0))
 	{
 		LoadCareer(0);
@@ -29,7 +30,7 @@ void URSGGameInstance::StartCareer(ERSGRole Role)
 
 bool URSGGameInstance::SaveCareer(int32 Slot)
 {
-	if (bScreenshotRun)
+	if (bScreenshotRun || bDeckTest)
 	{
 		return true;
 	}
@@ -149,7 +150,7 @@ void URSGGameInstance::ApplyMissionResult(bool bWon, float RemainingHp, int32 Sk
 		Career.MissionsCompleted += 1;
 		LastPayout = Career.Role == ERSGRole::Pirate
 			? Contract.RansomPayout
-			: Contract.BasePayout + SkiffsDefeated * Contract.SkiffBonus;
+			: Contract.BasePayout + SkiffsDefeated * Contract.SkiffBonus + DeckBonus;
 		Career.Cash += LastPayout;
 		Career.TotalEarnings += LastPayout;
 		Career.HullHp = FMath::Clamp(RemainingHp, 15.f, MaxHp);

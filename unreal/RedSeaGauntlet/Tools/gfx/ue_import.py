@@ -99,7 +99,10 @@ OT = {1: unreal.CustomMaterialOutputType.CMOT_FLOAT1, 2: unreal.CustomMaterialOu
 def model_mat(mn, d):
     g = G('M_' + mn)
     setp(g.m, 'two_sided', True)
-    if d['kind'] == 'pbr':
+    if d['kind'] == 'glow':
+        setp(g.m, 'shading_model', unreal.MaterialShadingModel.MSM_UNLIT, True)
+        g.out(g.c3(d['color']), '', MP.MP_EMISSIVE_COLOR)
+    elif d['kind'] == 'pbr':
         a = g.sample(tex('T_%s_A' % mn, 'c'), 'c'); o = g.sample(tex('T_%s_O' % mn, 'l'), 'l'); n = g.sample(tex('T_%s_N' % mn, 'n'), 'n')
         g.out(a, 'RGB', MP.MP_BASE_COLOR); g.out(n, 'RGB', MP.MP_NORMAL)
         g.out(o, 'R', MP.MP_AMBIENT_OCCLUSION); g.out(o, 'G', MP.MP_ROUGHNESS); g.out(o, 'B', MP.MP_METALLIC)
@@ -257,17 +260,30 @@ def setup_mesh(name, info, mats, mp, scale):
 
 def main():
     man = json.load(open(os.path.join(SRC, 'manifest.json')))
-    for fn_ in (ocean_mat, fx_mats):
+    for fn_ in (() if man.get('only') else (ocean_mat, fx_mats)):
         try: fn_()
         except Exception: err(traceback.format_exc())
     mats = {}
     for mn, d in man['materials'].items():
-        try: mats[mn] = model_mat(mn, d)
+        try:
+            if d['kind'] == 'reuse':
+                mats[mn] = EAL.load_asset(DST + '/Mat/M_' + mn)
+                if not mats[mn]: err('missing material', mn)
+            else: mats[mn] = model_mat(mn, d)
         except Exception: err(mn, traceback.format_exc())
     mp, scale = calibrate(); log('axis map', mp, scale)
     for name, info in man['meshes'].items():
         try: setup_mesh(name, info, mats, mp, scale)
         except Exception: err(name, traceback.format_exc())
+    for sn in man.get('sounds', []):
+        # audio is optional: failures are logged but do not fail the import
+        try:
+            do_import(os.path.join(SRC, 'S_%s.wav' % sn), DST + '/Snd', 'S_' + sn)
+            w = EAL.load_asset(DST + '/Snd/S_' + sn)
+            if not w: log('sound import failed', sn); continue
+            if sn == 'sea': setp(w, 'looping', True); EAL.save_loaded_asset(w)
+            log('sound', sn)
+        except Exception as e: log('sound import failed', sn, e)
 
 try:
     main()

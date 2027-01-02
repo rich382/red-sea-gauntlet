@@ -10,6 +10,8 @@ class ARSGCaptainShip;
 class ARSGPirateSkiff;
 class URSGGameInstance;
 class ACameraActor;
+class ARSGDeckFight;
+class ARSGVesselPawn;
 
 UCLASS()
 class REDSEAGAUNTLET_API ARSGGameMode : public AGameModeBase
@@ -38,6 +40,17 @@ public:
 
 	void CaptureShowcaseShot(int32 Index);
 
+	// ---- on-deck boarding fight (RSGGameModeDeck.cpp) ----
+	void StartDrill();
+	void AbandonDeck();
+	bool IsOnDeck() const { return DeckPhase >= 2; }
+	UPROPERTY() TObjectPtr<ARSGDeckFight> DeckFight;
+	int32 DeckPhase = 0; // 0 none, 1 warning, 2 fighting, 3 leaving
+	float DeckClock = 0.f;
+	float DeckFade = 0.f;
+	bool bDrill = false;
+	int32 DeckFights = 0;
+
 private:
 	URSGGameInstance* GI() const;
 	void SpawnShowcase();
@@ -48,6 +61,29 @@ private:
 	void TickPirateMission(float Dt);
 	void TickScreenshot(float Dt);
 	void ClearMissionActors();
+
+	void SpawnBoarder();
+	void BeginBoarding();
+	void TickDeck(float Dt);
+	void EnterDeck();
+	void LeaveDeck();
+	void ClearDeck();
+	void SetVesselParked(ARSGVesselPawn* V, bool bParked);
+	void TickDeckTest(float Dt);
+	void StageDeckShot(int32 Index);
+	void DeckShot(const TCHAR* Name);
+	void DeckCheck(bool bOk, const TCHAR* What);
+	UPROPERTY() TArray<TObjectPtr<ARSGPirateSkiff>> MooredSkiffs;
+	TArray<TWeakObjectPtr<ARSGVesselPawn>> ParkedVessels;
+	bool bDeckAssets = false;
+	bool bBoarderSent = false;
+	float DeckSensitivity = 1.f;
+	float SavedHealth = 0.f;
+	int32 DeckResult = 0;
+	FString DeckSummary;
+	int32 TestStep = 0, TestFails = 0, TestShot = 0;
+	float TestClock = 0.f, TestFx = 0.f;
+	bool bTestTaken = false;
 
 	void StageShot(int32 Index);
 	void UpdateShotCamera();

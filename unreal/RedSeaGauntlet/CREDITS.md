@@ -8,7 +8,7 @@ The following models are used under the Creative Commons Attribution 4.0 license
 
 ## Characters
 
-The crew and guard characters (Male_Adult_12, Male_Adult_18, Military_Male_06, Police_Male_02) are derived from the Microsoft Rocketbox Avatar Library (https://github.com/microsoft/Microsoft-Rocketbox), used under the MIT license. Changes: posed, textures recoloured and downsized, converted to static meshes.
+The crew and guard characters (Male_Adult_12, Male_Adult_18, Military_Male_06, Police_Male_02, Construction_Male_05, Construction_Male_08) are derived from the Microsoft Rocketbox Avatar Library (https://github.com/microsoft/Microsoft-Rocketbox), used under the MIT license. Changes: posed, textures recoloured and downsized, converted to static meshes.
 
 MIT License
 

@@ -24,4 +24,7 @@ public:
 	void OnArmoryDown();
 	void OnBuy();
 	void OnRepair();
+	void OnDrill();
+	void OnAbandon();
+	void SetDeckInput(bool bDeck);
 };

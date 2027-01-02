@@ -266,7 +266,34 @@ def crew():
     for name, parts in M.items():
         emit(name, [(k, fix_winding(m)) for k, m in parts.items()])
 
-if __name__ == '__main__':
+def deck_assets():
+    import deck, weapons, sfx
+    D = os.path.join(HERE, 'deck')
+    for k, rough in json.load(open(os.path.join(D, 'chars.json'))).items():
+        N = arr(Image.open(os.path.join(D, k + '_N.jpg'))).copy(); N[..., 1] = 1 - N[..., 1]
+        pbr(k, (arr(Image.open(os.path.join(D, k + '_A.jpg'))), np.ones((64, 64, 3)) * [1, rough, 0], N))
+    for k in list(json.load(open(os.path.join(HERE, 'crew', 'crew.json')))) + ['cargo']:
+        manifest['materials'].setdefault(k, dict(kind='reuse'))
+    for mod in (deck, weapons):
+        for k, tx in mod.textures().items(): pbr(k, tx)
+        manifest['materials'].update(mod.CONST)
+    z = np.load(os.path.join(D, 'chars.npz')); M = {}
+    sc = dict(p=1 / 2000., n=1 / 127., uv=1 / 16384.)
+    for key in z.files:
+        name, mat, a = key.split('|')
+        M.setdefault(name, {}).setdefault(mat, {})[a] = z[key].astype(np.int64) if a == 'f' else z[key] * sc[a]
+    for name, parts in M.items():
+        for m in parts.values(): m['n'] = m['n'] / np.maximum(np.linalg.norm(m['n'], axis=1, keepdims=True), 1e-6)
+        emit(name, [(k, fix_winding(m)) for k, m in parts.items()])
+    emit('SM_Deck', deck.build()); emit('SM_Medkit', deck.medkit())
+    for k in ('carbine', 'shotgun', 'pistol'): emit('SM_W_' + k, getattr(weapons, k)()[0])
+    manifest['sounds'] = sfx.write(OUT)
+
+if __name__ == '__main__' and '--deck' in sys.argv:
+    probe(); deck_assets(); manifest['only'] = True
+    json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
+    print('PREP OK')
+elif __name__ == '__main__':
     probe()
     S = 70 / 127.07
     model('ship', 'SM_Ship2', '+x', (3.1, 39.3, 13.55), S, grade_ship, rough_min=.45, metal_max=.35, post=dress_ship)
@@ -276,6 +303,7 @@ if __name__ == '__main__':
     # tripod removed for the pintle-mounted version
     emit('SM_Gun3', [(k, m) for k, m in gun if k not in ('gun1', 'gun8', 'gun9')])
     crew()
+    deck_assets()
     cannon(); coast(); water_tex(); foam_tex(); save(extras.fx_atlas(), 'T_FxSheet')
     json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
     print('PREP OK')

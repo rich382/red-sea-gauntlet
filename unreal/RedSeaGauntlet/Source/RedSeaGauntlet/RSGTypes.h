@@ -129,14 +129,15 @@ namespace RSG
 				D.Id = Id; D.Name = Name; D.Category = Cat; D.MaxLevel = Max; D.StartLevel = Start; D.Costs = MoveTemp(Costs); D.Description = Desc;
 				Defs.Add(D);
 			};
-			Add(TEXT("barbedWire"), TEXT("Barbed / Razor Wire"), TEXT("Anti-Boarding"), 3, 0, {3500, 7500, 14000}, TEXT("Concertina wire along the gunwales."));
+			Add(TEXT("barbedWire"), TEXT("Barbed / Razor Wire"), TEXT("Anti-Boarding"), 3, 0, {3500, 7500, 14000}, TEXT("Concertina wire along the gunwales. Slows boarding and cuts the number of boarders."));
 			Add(TEXT("waterCannon"), TEXT("High-Pressure Water Cannons"), TEXT("Active Defense"), 3, 1, {0, 6000, 13000}, TEXT("Q / RMB blasts skiffs off the hull."));
 			Add(TEXT("turrets"), TEXT("Deck .50 Cal Turrets"), TEXT("Primary Weapon"), 4, 1, {0, 8500, 16500, 28000}, TEXT("Mouse-aimed heavy tracers."));
-			Add(TEXT("securityTeam"), TEXT("Armed Security Team"), TEXT("Autonomous Defense"), 3, 0, {7500, 15000, 26000}, TEXT("Contractors auto-fire on skiffs."));
+			Add(TEXT("securityTeam"), TEXT("Armed Security Team"), TEXT("Autonomous Defense"), 3, 0, {7500, 15000, 26000}, TEXT("Contractors auto-fire on skiffs and fight beside you on deck."));
 			Add(TEXT("hullArmor"), TEXT("Reinforced Hull Armor"), TEXT("Survivability"), 4, 0, {6000, 12500, 22000, 35000}, TEXT("Raises max HP and cuts incoming damage."));
 			Add(TEXT("engine"), TEXT("Marine Diesel Overhaul"), TEXT("Propulsion"), 4, 0, {5500, 11000, 19500, 30000}, TEXT("Higher top speed and rudder response."));
 			Add(TEXT("lrad"), TEXT("LRAD Acoustic Cannon"), TEXT("Area Denial"), 3, 0, {6500, 13000, 22500}, TEXT("Slows nearby skiffs."));
 			Add(TEXT("flares"), TEXT("Flare / Chaff"), TEXT("Active Defense"), 3, 0, {4000, 8500, 15000}, TEXT("F dumps flares to break RPG locks."));
+			Add(TEXT("deckKit"), TEXT("Captain's Combat Kit"), TEXT("Deck Defense"), 3, 0, {4000, 9000, 16000}, TEXT("More armor, bigger magazines, faster reloads and harder hits on deck."));
 		}
 		return Defs;
 	}

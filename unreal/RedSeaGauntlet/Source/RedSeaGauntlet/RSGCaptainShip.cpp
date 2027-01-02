@@ -368,6 +368,11 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		}
 		const float Dist = FVector::Dist(Skiff->GetActorLocation(), GetActorLocation());
 		Skiff->SlowFactor = (LradLevel > 0 && Dist < 5000.f + 1000.f * LradLevel) ? 1.f - 0.15f * LradLevel : 1.f;
+		if (Skiff->bBoarder)
+		{
+			if (Skiff->bLatched) Threat += 26.f * (1.f - 0.12f * Stats.WireLevel) * DeltaSeconds;
+			continue;
+		}
 		if (Dist < 2800.f)
 		{
 			Threat += 18.f * DeltaSeconds * (Stats.WireLevel > 0 ? 0.7f : 1.f);
@@ -375,7 +380,15 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		}
 	}
 	BoardingThreat = FMath::Clamp(BoardingThreat + Threat - 8.f * DeltaSeconds, 0.f, 100.f);
-	if (BoardingThreat >= 100.f)
+	if (bBoarded)
+	{
+		BoardingThreat = 100.f;
+	}
+	else if (BoardingThreat >= 100.f && bCanBeBoarded && bPlayerControlledVessel && !bDead)
+	{
+		bBoarded = true;
+	}
+	else if (BoardingThreat >= 100.f)
 	{
 		ApplyDamage(40.f);
 		BoardingThreat = 35.f;

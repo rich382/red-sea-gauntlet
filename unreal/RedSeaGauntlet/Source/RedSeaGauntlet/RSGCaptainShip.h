@@ -35,6 +35,8 @@ public:
 	int32 SecurityLevel = 0;
 	int32 LradLevel = 0;
 	int32 DefenseLevel = 0;
+	bool bCanBeBoarded = false;
+	bool bBoarded = false;
 	float AutoFireClock = 2.f;
 	float DefenseClock = 12.f;
 

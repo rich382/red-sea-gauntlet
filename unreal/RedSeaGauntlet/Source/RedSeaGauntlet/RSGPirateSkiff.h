@@ -36,6 +36,12 @@ public:
 	float SlowFactor = 1.f;
 	float CaptureTime = 12.f;
 	bool bWingman = false;
+	bool bBoarder = false;
+	bool bLatched = false;
+	bool bMoored = false;
+	float LatchSide = 1.f;
+	float LatchX = -300.f;
+	float RelatchDelay = 0.f;
 	float WingOffset = 0.f;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> BowGun;
 
