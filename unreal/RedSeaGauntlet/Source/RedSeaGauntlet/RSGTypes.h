@@ -166,12 +166,12 @@ namespace RSG
 				D.Id = Id; D.Name = Name; D.Category = Cat; D.MaxLevel = Max; D.StartLevel = Start; D.Costs = MoveTemp(Costs); D.Description = Desc;
 				Defs.Add(D);
 			};
-			Add(TEXT("outboards"), TEXT("Twin Outboard Engines"), TEXT("Propulsion"), 4, 1, {0, 5000, 11000, 20000}, TEXT("Straight-line speed and carving turns."));
-			Add(TEXT("hmg"), TEXT("Mounted HMG / AK Crew"), TEXT("Primary Weapon"), 4, 1, {0, 5500, 12000, 22000}, TEXT("Bow gun to suppress merchant security."));
-			Add(TEXT("rpg"), TEXT("RPG-7 Rocket Launcher"), TEXT("Heavy Weapon"), 3, 0, {4500, 10000, 18500}, TEXT("Q / RMB rockets against hull and turrets."));
-			Add(TEXT("grapples"), TEXT("Grappling Hooks & Ladders"), TEXT("Boarding Gear"), 3, 0, {3500, 8000, 15000}, TEXT("Faster capture, less wire damage."));
-			Add(TEXT("skiffHull"), TEXT("Reinforced Skiff Hull"), TEXT("Survivability"), 4, 0, {4000, 9000, 16500, 27000}, TEXT("Absorbs .50 cal and water-cannon hits."));
-			Add(TEXT("wingmen"), TEXT("Wingman Fast Skiffs"), TEXT("Raiding Pack"), 3, 0, {6500, 14500, 26000}, TEXT("Allied boats draw turret fire."));
+			Add(TEXT("outboards"), TEXT("Twin Outboard Engines"), TEXT("Propulsion"), 4, 1, {0, 5000, 11000, 20000}, TEXT("Faster skiff. Also speeds up captured ships."));
+			Add(TEXT("hmg"), TEXT("Mounted HMG / AK Crew"), TEXT("Primary Weapon"), 4, 1, {0, 5500, 12000, 22000}, TEXT("Suppresses defenders. Mans the deck gun on captured ships."));
+			Add(TEXT("rpg"), TEXT("RPG-7 Rocket Launcher"), TEXT("Heavy Weapon"), 3, 0, {4500, 10000, 18500}, TEXT("Q / RMB rockets. Pin down defenders or hit patrol boats."));
+			Add(TEXT("grapples"), TEXT("Grappling Hooks & Ladders"), TEXT("Boarding Gear"), 3, 0, {3500, 8000, 15000}, TEXT("Faster capture. Slows teams retaking captured ships."));
+			Add(TEXT("skiffHull"), TEXT("Reinforced Skiff Hull"), TEXT("Survivability"), 4, 0, {4000, 9000, 16500, 27000}, TEXT("Tougher skiff. Cuts damage to captured ships."));
+			Add(TEXT("wingmen"), TEXT("Wingman Fast Skiffs"), TEXT("Raiding Pack"), 3, 0, {6500, 14500, 26000}, TEXT("Allied boats draw fire and escort captured ships."));
 		}
 		return Defs;
 	}
@@ -362,6 +362,23 @@ namespace RSG
 			break;
 		}
 		return C;
+	}
+
+	// A battered prize still fetches half its ransom.
+	inline int32 PrizeRansom(int32 Full, float Condition)
+	{
+		return FMath::RoundToInt(Full * (0.5f + 0.5f * FMath::Clamp(Condition, 0.f, 1.f)) / 100.f) * 100;
+	}
+
+	inline FString AnchorageName(int32 Tier)
+	{
+		switch (FMath::Clamp(Tier, 1, 4))
+		{
+		case 2: return TEXT("Smuggler's Cove");
+		case 3: return TEXT("Red Cliff Anchorage");
+		case 4: return TEXT("Black Sand Harbor");
+		default: return TEXT("Hidden Bay");
+		}
 	}
 
 	inline int32 UpgradeInvestment(const FRGCareer& Career)

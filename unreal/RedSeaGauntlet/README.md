@@ -70,7 +70,7 @@ Or open `RedSeaGauntlet.uproject` in the UE 5.8 editor and press Play.
 - **B** buy highlighted upgrade · **R** repair hull · **Up/Down** armory
 - **F5** save slot 1 · **F9** load slot 1 · **Esc** pause
 
-Captain mode: defend the cargo ship to port through distance-paced skiff waves. Pirate mode: close the skiff on the merchant and fill the capture meter.
+Captain mode: defend the cargo ship to port through distance-paced skiff waves. Pirate mode: capture the merchant and sail it to an anchorage for ransom (see below).
 
 ## Boarding and deck combat
 
@@ -93,6 +93,14 @@ When pirates capture your freighter, choose what happens next. A sunk hull is st
 - **[3] Abandon the ship** (press twice). You sail three low-paying jobs in a borrowed work boat: a timed courier dash, a freighter escort and a raider hunt. Then you get a new ship with half your purchased upgrade levels, rounded up, one contract tier lower.
 
 Run the automated test for this flow with `.\Scripts\DeployGfx.ps1 -Career`. Results are in `Saved/GfxBuild/career.log`.
+
+## Pirate prize runs
+
+Gunfire pins down a merchant's defenders, which slows their fire and speeds up capture, but it also damages the hull. Sinking the target pays nothing. Once the capture meter is full you take the helm and steer for the marked anchorage before the navy arrives. Patrol boats chase you, and in the last wave a recovery team tries to retake the ship. Knock them off with **Q** or **F**.
+
+The ransom is 50% to 100% of the contract value, depending on the ship's condition. Your skiff and wingmen escort you, and every pirate upgrade also helps on the run home.
+
+Run the automated test for this flow with `.\Scripts\DeployGfx.ps1 -Prize`. Results are in `Saved/GfxBuild/prize.log`.
 
 Saves live in Unreal save slots (`RSG_Auto`, `RSG_Slot1`).
 

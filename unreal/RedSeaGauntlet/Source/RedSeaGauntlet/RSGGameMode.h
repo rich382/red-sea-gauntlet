@@ -55,6 +55,18 @@ public:
 	int32 RaidersLeft() const;
 	int32 RaidersTotal() const;
 	float JobProgress() const;
+	// ---- pirate prize run (RSGGameModePrize.cpp) ----
+	bool bPrizeRun = false;
+	FVector Anchorage = FVector::ZeroVector;
+	float AnchorageRadius = 6000.f;
+	float PrizeRunLength = 1.f;
+	float PrizeClock = 0.f;
+	float PrizeLimit = 0.f;
+	float PrizeDistance() const;
+	float PrizeCondition() const;
+	int32 PrizeValue() const;
+	int32 PrizeWaves() const;
+	const TArray<TObjectPtr<ARSGPirateSkiff>>& Escorts() const { return MooredSkiffs; }
 
 private:
 	URSGGameInstance* GI() const;
@@ -71,6 +83,12 @@ private:
 	void SpawnJobWave(int32 Count);
 	void TickJob(float Dt);
 	void TickCareerTest(float Dt);
+	void BeginPrizeRun();
+	void SpawnPatrol(int32 Count, bool bRecovery);
+	void EndPrizeRun(bool bWon, const TCHAR* Why);
+	void TickPrizeRun(float Dt);
+	void TickPrizeTest(float Dt);
+	float PrizeCaptureCondition = 1.f, PrizeStartHealth = 0.f, PrizeSkiffHealth = 0.f, PrizeBeacon = 0.f;
 	int32 CareerMark = 0;
 
 	void SpawnBoarder();

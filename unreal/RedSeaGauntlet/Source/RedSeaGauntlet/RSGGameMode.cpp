@@ -71,7 +71,7 @@ void ARSGGameMode::SpawnShowcase()
 			PlayerShip->CameraBoom->TargetArmLength = 1900.f;
 			PlayerShip->CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
 			PlayerShip->CameraBoom->SetRelativeRotation(FRotator(-12.f, -55.f, 0.f));
-			PlayerShip->CameraBoom->SocketOffset = FVector(0.f, -850.f, 0.f);
+			PlayerShip->CameraBoom->SocketOffset = FVector(0.f, -700.f, 0.f);
 		}
 	}
 	const int32 NumSkiffs = (PlayerShip && PlayerShip->bLaunch) ? 0 : 2;
@@ -97,6 +97,7 @@ void ARSGGameMode::SpawnShowcase()
 
 void ARSGGameMode::ClearMissionActors()
 {
+	bPrizeRun = false;
 	ClearDeck();
 	for (ARSGPirateSkiff* Skiff : EnemySkiffs)
 	{
@@ -147,6 +148,7 @@ void ARSGGameMode::StartMission()
 	}
 	else
 	{
+		if (!Inst->bScreenshotRun) { Callout = TEXT("TAKE THE SHIP INTACT - DON'T SINK IT"); CalloutTime = 5.f; }
 		SpawnPirateMission();
 	}
 }
@@ -277,6 +279,7 @@ void ARSGGameMode::TickCaptainMission(float Dt)
 
 void ARSGGameMode::TickPirateMission(float Dt)
 {
+	if (bPrizeRun) { TickPrizeRun(Dt); return; }
 	if (!PlayerSkiff || !TargetShip)
 	{
 		return;
@@ -286,9 +289,16 @@ void ARSGGameMode::TickPirateMission(float Dt)
 		GI()->ApplyMissionResult(false, PlayerSkiff->Health, 0, TEXT("Skiff destroyed"));
 		return;
 	}
-	if (PlayerSkiff->CaptureProgress >= 100.f || TargetShip->bDead)
+	if (TargetShip->bDead)
 	{
-		GI()->ApplyMissionResult(true, PlayerSkiff->Health, 0, TEXT(""));
+		GI()->bNoSalvage = true;
+		GI()->ApplyMissionResult(false, PlayerSkiff->Health, 0, TEXT("Target sunk"));
+		GI()->ResultNote = TEXT("A sunk ship earns no ransom. Take the next one intact.");
+		return;
+	}
+	if (PlayerSkiff->CaptureProgress >= 100.f)
+	{
+		BeginPrizeRun();
 		return;
 	}
 	if (TargetShip->DistanceTravelled >= ActiveContract.Distance)
@@ -542,7 +552,8 @@ void ARSGGameMode::Tick(float DeltaSeconds)
 		return;
 	}
 	if (Inst->Flow == ERSGFlow::Captured) Inst->CapturedClock += DeltaSeconds;
-	if (Inst->bCareerTest) TickCareerTest(DeltaSeconds);
+	if (Inst->bPrizeTest) TickPrizeTest(DeltaSeconds);
+	else if (Inst->bCareerTest) TickCareerTest(DeltaSeconds);
 	else if (Inst->bDeckTest) TickDeckTest(DeltaSeconds);
 	if (DeckPhase != 0 || DeckFade > 0.f)
 	{

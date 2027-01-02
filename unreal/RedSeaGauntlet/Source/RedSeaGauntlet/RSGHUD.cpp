@@ -96,6 +96,8 @@ void ARSGHUD::DrawHUD()
 			Text(FString::Printf(TEXT("%s  %s   Lv %d/%d   %s"), I == GI->ArmoryCursor ? TEXT(">") : TEXT(" "), *D.Name, Lvl, D.MaxLevel, Lvl >= D.MaxLevel ? TEXT("MAX") : *FString::Printf(TEXT("$%d"), Cost)), 84.f, 200.f + I * 28.f, C, Small);
 		}
 		if (Defs.IsValidIndex(GI->ArmoryCursor)) Text(Defs[GI->ArmoryCursor].Description, 84.f, 212.f + Defs.Num() * 28.f, FLinearColor(0.7f, 0.78f, 0.84f), Small);
+		if (GI->Career.Role == ERSGRole::Pirate && GI->Flow == ERSGFlow::Armory)
+			Text(FString::Printf(TEXT("Capture the ship and sail it to %s for up to $%d."), *RSG::AnchorageName(Contract.ThreatLevel), Contract.RansomPayout), 84.f, H - 124.f, FLinearColor(1.f, 0.8f, 0.45f), Small);
 		if (GI->Career.Role == ERSGRole::Captain && GI->Flow == ERSGFlow::Armory)
 			Text(TEXT("[G]  Boarding drill  -  practice defending the deck on foot"), 84.f, H - 124.f, FLinearColor(1.f, 0.8f, 0.45f), Small);
 		Text(TEXT("[Up/Down] select   [B] buy   [R] repair   [Enter] sail   [F5] save"), 84.f, H - 90.f, FLinearColor(0.7f, 0.78f, 0.84f), Small);
@@ -149,7 +151,66 @@ void ARSGHUD::DrawHUD()
 	};
 	const FLinearColor Hostile(1.f, 0.35f, 0.2f, 0.95f);
 
-	if (GI->Career.Role == ERSGRole::Captain && GM && GM->PlayerShip)
+	if (GM && GM->bPrizeRun && GM->PlayerShip)
+	{
+		ARSGCaptainShip* Ship = GM->PlayerShip;
+		const FLinearColor Gold(1.f, 0.82f, 0.35f, 0.95f), Ally(0.4f, 0.9f, 0.6f, 0.9f);
+		// ring on the water around the anchorage
+		APlayerController* PC = GetOwningPlayerController();
+		if (PC && PC->PlayerCameraManager)
+		{
+			const FVector CamL = PC->PlayerCameraManager->GetCameraLocation(), CamF = PC->PlayerCameraManager->GetCameraRotation().Vector();
+			FVector2D Prev = FVector2D::ZeroVector;
+			bool bPrev = false;
+			for (int32 I = 0; I <= 48; ++I)
+			{
+				const float A = I * 2.f * PI / 48.f;
+				const FVector P = GM->Anchorage + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * GM->AnchorageRadius + FVector(0, 0, 60);
+				FVector2D Sp = FVector2D::ZeroVector;
+				const bool bOn = FVector::DotProduct(P - CamL, CamF) > 100.f && PC->ProjectWorldLocationToScreen(P, Sp, true);
+				if (bOn && bPrev) DrawLine(Prev.X, Prev.Y, Sp.X, Sp.Y, Gold, 3.f);
+				Prev = Sp; bPrev = bOn;
+			}
+		}
+		const float Dist = GM->PrizeDistance();
+		const float ToGo = FMath::Max(0.f, Dist - GM->AnchorageRadius);
+		Marker(GM->Anchorage + FVector(0, 0, 1500), Gold, 1.f, ToGo);
+		for (ARSGPirateSkiff* K : GM->Escorts())
+			if (K && !K->bMoored && !K->bDead) Marker(K->GetActorLocation() + FVector(0, 0, 250), Ally, 1.f, FVector::Dist2D(K->GetActorLocation(), Ship->GetActorLocation()));
+		for (ARSGPirateSkiff* K : GM->EnemySkiffs)
+		{
+			if (!K || K->bDead) continue;
+			const FLinearColor Mark = K->bBoarder ? FLinearColor(1.f, 0.85f, 0.1f, 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 10.f)) : Hostile;
+			Marker(K->GetActorLocation() + FVector(0, 0, 250), Mark, K->Health / FMath::Max(1.f, K->MaxHealth), FVector::Dist2D(K->GetActorLocation(), Ship->GetActorLocation()));
+			if (K->bBoarder)
+			{
+				DrawPanel(W * 0.5f - 260.f, 166.f, 520.f, 36.f);
+				Text(K->bLatched ? TEXT("THEY'RE RETAKING THE SHIP!  Knock them off with [Q] or [F]") : TEXT("RECOVERY TEAM INBOUND (yellow marker)  -  sink it"), W * 0.5f - 245.f, 175.f, FLinearColor(1.f, 0.85f, 0.2f), Small);
+			}
+		}
+		DrawPanel(24.f, 24.f, 320.f, 132.f);
+		Text(GM->ActiveContract.Name.ToUpper(), 36.f, 32.f, FLinearColor::White, Small);
+		DrawBar(36.f, 54.f, 220.f, 16.f, Ship->Health / FMath::Max(1.f, Ship->MaxHealth), FLinearColor(0.35f, 0.8f, 0.6f));
+		Text(FString::Printf(TEXT("%.0f / %.0f    %.0f kn"), Ship->Health, Ship->MaxHealth, FMath::Abs(Ship->Speed) / 51.4f), 36.f, 76.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
+		Text(FString::Printf(TEXT("THROTTLE %.0f%%"), Ship->Throttle * 100.f), 190.f, 76.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
+		Text(FString::Printf(TEXT("RANSOM  $%d"), GM->PrizeValue()), 36.f, 104.f, Gold, Small);
+		Text(FString::Printf(TEXT("Ship condition %.0f%%"), GM->PrizeCondition() * 100.f), 36.f, 126.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
+
+		DrawPanel(W * 0.5f - 230.f, 24.f, 460.f, 84.f);
+		const int32 Secs = FMath::Max(0, FMath::CeilToInt(GM->PrizeLimit - GM->PrizeClock));
+		Text(FString::Printf(TEXT("%s   %.0f m"), *RSG::AnchorageName(GM->ActiveContract.ThreatLevel).ToUpper(), ToGo / 100.f), W * 0.5f - 210.f, 32.f, Gold, Small);
+		Text(FString::Printf(TEXT("NAVY ARRIVES   %d:%02d"), Secs / 60, Secs % 60), W * 0.5f - 210.f, 54.f, Secs <= 20 ? FLinearColor(1.f, 0.3f, 0.25f) : FLinearColor::White, Small);
+		DrawBar(W * 0.5f + 50.f, 57.f, 160.f, 12.f, FMath::Clamp(1.f - ToGo / FMath::Max(1.f, GM->PrizeRunLength - GM->AnchorageRadius), 0.f, 1.f), Gold);
+		Text(FString::Printf(TEXT("RETAKE THREAT   %.0f%%"), Ship->BoardingThreat), W * 0.5f - 210.f, 76.f, FLinearColor(1.f, 0.7f, 0.4f), Small);
+		DrawBar(W * 0.5f + 50.f, 79.f, 160.f, 12.f, Ship->BoardingThreat / 100.f, FLinearColor(1.f, 0.5f, 0.2f));
+
+		DrawPanel(24.f, H - 96.f, 760.f, 72.f);
+		const FString FlareName = FString::Printf(TEXT("F flares (%d)"), Ship->FlaresLeft);
+		const FString FlareText = Ship->FlaresLeft > 0 ? Status(*FlareName, Ship->FlareCooldown, true) : FString(TEXT("F flares (0)"));
+		Text(FString::Printf(TEXT("LMB deck gun     %s     %s"), *Status(Ship->PrizeRpgDamage > 0.f ? TEXT("Q RPG") : TEXT("Q water cannon"), Ship->WaterCooldown, true), *FlareText), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		Text(TEXT("W/S throttle   A/D steer   Z/C or middle mouse orbit   X reset view   wheel zoom"), 36.f, H - 58.f, FLinearColor(0.6f, 0.68f, 0.74f), Small);
+	}
+	else if (GI->Career.Role == ERSGRole::Captain && GM && GM->PlayerShip)
 	{
 		for (ARSGPirateSkiff* K : GM->EnemySkiffs)
 		{
@@ -229,13 +290,21 @@ void ARSGHUD::DrawHUD()
 		{
 			if (K && !K->bDead) Marker(K->GetActorLocation() + FVector(0, 0, 250), FLinearColor(0.4f, 0.9f, 0.6f, 0.9f), K->Health / FMath::Max(1.f, K->MaxHealth), FVector::Dist2D(K->GetActorLocation(), Skiff->GetActorLocation()));
 		}
-		DrawPanel(24.f, 24.f, 340.f, 110.f);
+		DrawPanel(24.f, 24.f, 340.f, 180.f);
 		Text(TEXT("SKIFF HULL"), 36.f, 32.f, FLinearColor::White, Small);
 		DrawBar(36.f, 54.f, 220.f, 16.f, Skiff->Health / FMath::Max(1.f, Skiff->MaxHealth), FLinearColor(0.35f, 0.8f, 0.6f));
 		if (GM->TargetShip)
 		{
 			Text(TEXT("TARGET SHIP"), 36.f, 76.f, FLinearColor::White, Small);
 			DrawBar(36.f, 96.f, 220.f, 16.f, GM->TargetShip->Health / FMath::Max(1.f, GM->TargetShip->MaxHealth), FLinearColor(0.9f, 0.45f, 0.25f));
+			Text(TEXT("DEFENDERS PINNED"), 36.f, 118.f, FLinearColor::White, Small);
+			DrawBar(36.f, 138.f, 220.f, 16.f, GM->TargetShip->Suppression, FLinearColor(0.45f, 0.7f, 1.f));
+			Text(FString::Printf(TEXT("RANSOM  $%d"), GM->PrizeValue()), 36.f, 168.f, FLinearColor(1.f, 0.82f, 0.35f), Small);
+			if (GM->PrizeCondition() < 0.35f && !GM->TargetShip->bDead)
+			{
+				DrawPanel(W * 0.5f - 260.f, 166.f, 520.f, 36.f);
+				Text(TEXT("HOLD FIRE!  If the ship sinks you get nothing"), W * 0.5f - 245.f, 175.f, FLinearColor(1.f, 0.4f, 0.3f), Small);
+			}
 		}
 		DrawPanel(W * 0.5f - 200.f, 24.f, 400.f, 78.f);
 		Text(FString::Printf(TEXT("CAPTURE  %.0f%%"), Skiff->CaptureProgress), W * 0.5f - 180.f, 36.f, FLinearColor(1.f, 0.85f, 0.4f), Small);
@@ -246,7 +315,7 @@ void ARSGHUD::DrawHUD()
 		}
 		DrawBar(W * 0.5f + 10.f, 38.f, 170.f, 12.f, Skiff->CaptureProgress / 100.f, FLinearColor(1.f, 0.8f, 0.3f));
 		DrawPanel(24.f, H - 96.f, 760.f, 72.f);
-		Text(FString::Printf(TEXT("LMB bow HMG     %s     throttle %.0f%%     close alongside to board"), *Status(TEXT("Q RPG"), Skiff->RpgCooldown, Skiff->Stats.RpgLevel > 0), Skiff->Throttle * 100.f), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		Text(FString::Printf(TEXT("LMB bow HMG     %s     throttle %.0f%%     fire to pin defenders, close alongside to board"), *Status(TEXT("Q RPG"), Skiff->RpgCooldown, Skiff->Stats.RpgLevel > 0), Skiff->Throttle * 100.f), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
 		Text(TEXT("W/S throttle   A/D steer   Z/C or middle mouse orbit   X reset view   wheel zoom"), 36.f, H - 58.f, FLinearColor(0.6f, 0.68f, 0.74f), Small);
 	}
 

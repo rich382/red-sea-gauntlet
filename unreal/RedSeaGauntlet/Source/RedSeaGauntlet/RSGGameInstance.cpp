@@ -10,7 +10,8 @@ void URSGGameInstance::Init()
 	Career = RSG::NewCareer(ERSGRole::Captain);
 	bScreenshotRun = FParse::Param(FCommandLine::Get(), TEXT("RSGShot"));
 	bCareerTest = FParse::Param(FCommandLine::Get(), TEXT("RSGCareerTest"));
-	bDeckTest = bCareerTest || FParse::Param(FCommandLine::Get(), TEXT("RSGDeckTest"));
+	bPrizeTest = FParse::Param(FCommandLine::Get(), TEXT("RSGPrizeTest"));
+	bDeckTest = bCareerTest || bPrizeTest || FParse::Param(FCommandLine::Get(), TEXT("RSGDeckTest"));
 	if (UGameplayStatics::DoesSaveGameExist(TEXT("RSG_Auto"), 0))
 	{
 		LoadCareer(0);
@@ -165,7 +166,7 @@ void URSGGameInstance::ApplyMissionResult(bool bWon, float RemainingHp, int32 Sk
 	{
 		Career.MissionsCompleted += 1;
 		LastPayout = Career.Role == ERSGRole::Pirate
-			? Contract.RansomPayout
+			? FMath::Max(0, Contract.RansomPayout + DeckBonus)
 			: Contract.BasePayout + SkiffsDefeated * Contract.SkiffBonus + DeckBonus;
 		Career.Cash += LastPayout;
 		Career.TotalEarnings += LastPayout;
@@ -198,12 +199,14 @@ void URSGGameInstance::ApplyMissionResult(bool bWon, float RemainingHp, int32 Sk
 	else
 	{
 		Career.MissionsFailed += 1;
-		LastPayout = Career.bInLaunch ? 1000 : (Career.Role == ERSGRole::Pirate ? 2000 : 3500);
+		LastPayout = bNoSalvage ? 0 : (Career.bInLaunch ? 1000 : (Career.Role == ERSGRole::Pirate ? 2000 : 3500));
 		Career.Cash += LastPayout;
 		Career.HullHp = Career.bInLaunch ? MaxHp : MaxHp * 0.55f;
 		if (Career.bInLaunch) ResultNote = TEXT("Your boat was repaired for free. Try the job again.");
 		ResultText = FString::Printf(TEXT("FAILED  %s  (%s)  salvage +$%d"), *Contract.Name, *Reason, LastPayout);
 	}
+	if (bNoSalvage) ResultText = FString::Printf(TEXT("FAILED  %s  (%s)  no payout"), *Contract.Name, *Reason);
+	bNoSalvage = false;
 	Flow = ERSGFlow::Result;
 	SaveCareer(0);
 }

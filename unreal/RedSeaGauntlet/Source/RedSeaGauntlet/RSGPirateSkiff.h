@@ -36,6 +36,10 @@ public:
 	float SlowFactor = 1.f;
 	float CaptureTime = 12.f;
 	bool bWingman = false;
+	bool bEscort = false; // friendly to the prize ship, can't be targeted
+	bool bPatrol = false;
+	void MakeEscort(ARSGCaptainShip* Ship, float Offset, float Damage);
+	void MakePatrol();
 	bool bBoarder = false;
 	bool bLatched = false;
 	bool bMoored = false;

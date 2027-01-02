@@ -40,6 +40,12 @@ public:
 	bool bLaunch = false;
 	bool bEscorted = false;
 	void MakeLaunch();
+	bool bPrize = false;
+	float Suppression = 0.f;
+	float PrizeRpgDamage = 0.f;
+	float PrizeRpgCooldown = 0.f;
+	void Suppress(float Amount) { Suppression = FMath::Clamp(Suppression + Amount, 0.f, 1.f); }
+	void MakePrize(const FRGCareer& Career);
 	float AutoFireClock = 2.f;
 	float DefenseClock = 12.f;
 

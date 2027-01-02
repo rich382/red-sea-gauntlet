@@ -214,13 +214,71 @@ void ARSGCaptainShip::ConfigureDefense(int32 Threat)
 	DefenseClock = 14.f;
 }
 
+// Hand the captured ship to the pirates. Their skiff upgrades apply on the run home.
+void ARSGCaptainShip::MakePrize(const FRGCareer& Career)
+{
+	const FRGPirateStats P = RSG::ComputePirate(Career);
+	const int32 Out = FMath::Max(1, RSG::UpgradeLevel(Career, TEXT("outboards")));
+	const int32 Hull = RSG::UpgradeLevel(Career, TEXT("skiffHull"));
+	const float Cond = FMath::Clamp(Health / FMath::Max(1.f, MaxHealth), 0.f, 1.f);
+	bPrize = true;
+	bPlayerControlledVessel = true;
+	bCanBeBoarded = true;
+	bBoarded = false;
+	bFiring = false;
+	DefenseLevel = 0;
+	Suppression = 0.f;
+	BoardingThreat = 0.f;
+	SkiffsDefeated = 0;
+	Stats = FRGCaptainStats();
+	MaxHealth = 300.f + 30.f * Hull;
+	Health = MaxHealth * FMath::Max(0.6f, Cond);
+	Stats.MaxHp = MaxHealth;
+	Stats.TurretFireRate = P.FireRate;
+	Stats.TurretDamage = P.BulletDamage * 1.2f;
+	Stats.WireLevel = RSG::UpgradeLevel(Career, TEXT("grapples"));
+	Stats.WaterForce = 900.f;
+	Stats.WaterRange = 6000.f;
+	Stats.WaterCooldown = 6.f;
+	Stats.FlareCooldown = 6.f;
+	Stats.FlareRadius = 6000.f;
+	FlaresLeft = 3;
+	WaterCooldown = FlareCooldown = 0.f;
+	DamageReduction = 0.08f * Hull;
+	PrizeRpgDamage = P.RpgDamage * 2.f;
+	PrizeRpgCooldown = P.RpgCooldown;
+	SecurityLevel = 1;
+	LradLevel = 0;
+	AutoFireClock = 2.f;
+	MaxSpeed = 1500.f + 120.f * (Out - 1);
+	TurnRate = 30.f + 3.f * (Out - 1);
+	Accel = 600.f;
+	Throttle = 1.f;
+	Steer = 0.f;
+	ThrottleInput = 0.f;
+	BaseArmLength = 0.f;
+	if (GunnerIdx != INDEX_NONE)
+	{
+		for (UStaticMeshComponent* C : CrewComps) if (C) C->DestroyComponent();
+		CrewComps.Reset();
+		Crew.Reset();
+		GunnerIdx = AddCrew(TEXT("SM_CrewGunner"), FVector(150.f, 230.f, 603.f), 0.f, false, 180.f, 0.f);
+		if (Crew.IsValidIndex(GunnerIdx)) Crew[GunnerIdx].Comp->SetRelativeScale3D(FVector(1.16f));
+		FirstGuard = AddCrew(TEXT("SM_CrewRifle"), FVector(-900.f, 300.f, 603.f), 90.f, true, 100.f, 0.6f, 1.4f);
+		AddCrew(TEXT("SM_CrewRifle"), FVector(800.f, -310.f, 813.f), -90.f, true, 100.f, 0.6f, 1.4f);
+		AddCrew(TEXT("SM_CrewRifle"), FVector(-250.f, -310.f, 603.f), -90.f, true, 100.f, 0.6f, 1.4f);
+		AddCrew(TEXT("SM_CrewRifle"), FVector(1300.f, 310.f, 603.f), 60.f, true, 90.f, 0.6f, 1.4f);
+		for (int32 I = FirstGuard; I >= 0 && I < Crew.Num(); ++I) Crew[I].Comp->SetRelativeScale3D(FVector(1.25f));
+	}
+}
+
 ARSGPirateSkiff* ARSGCaptainShip::NearestSkiff(const FVector& Around, float Range, bool bIncludePlayer) const
 {
 	ARSGPirateSkiff* Best = nullptr;
 	float BestD = Range;
 	for (TActorIterator<ARSGPirateSkiff> It(GetWorld()); It; ++It)
 	{
-		if (It->bDead || (It->bPlayerControlledVessel && !bIncludePlayer)) continue;
+		if (It->bDead || It->bEscort || (It->bPlayerControlledVessel && !bIncludePlayer)) continue;
 		const float D = FVector::Dist2D(It->GetActorLocation(), Around);
 		if (D < BestD) { BestD = D; Best = *It; }
 	}
@@ -232,6 +290,22 @@ void ARSGCaptainShip::StopFire() { bFiring = false; }
 
 void ARSGCaptainShip::FireWaterCannon()
 {
+	if (bPrize && PrizeRpgDamage > 0.f)
+	{
+		if (WaterCooldown > 0.f || bDead) return;
+		ARSGPirateSkiff* K = NearestSkiff(AimPoint, 2500.f, false);
+		if (!K) K = NearestSkiff(GetActorLocation(), 12000.f, false);
+		if (!K || FVector::Dist2D(K->GetActorLocation(), GetActorLocation()) > 16000.f) return;
+		WaterCooldown = PrizeRpgCooldown;
+		const FVector L = GetActorTransform().InverseTransformPosition(K->GetActorLocation());
+		const FVector From = HullPoint(FVector(FMath::Clamp((float)L.X, -1200.f, 1200.f), L.Y > 0 ? 560.f : -560.f, 800.f));
+		if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
+			Fx->Rocket(From, K->GetActorLocation() + FVector(0, 0, 60) + K->GetActorForwardVector() * K->Speed * (FVector::Dist(From, K->GetActorLocation()) / 8000.f));
+		K->ApplyDamage(PrizeRpgDamage);
+		if (K->bDead) ++SkiffsDefeated;
+		else if (K->bBoarder) { K->ApplyKnockback((K->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() * 900.f); K->Disrupt(1.5f); }
+		return;
+	}
 	if (WaterCooldown > 0.f || Stats.WaterForce <= 0.f)
 	{
 		return;
@@ -246,7 +320,7 @@ void ARSGCaptainShip::FireWaterCannon()
 	for (AActor* Actor : Skiffs)
 	{
 		ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Actor);
-		if (!Skiff || Skiff->bDead || (Skiff->bPlayerControlledVessel && DefenseLevel == 0))
+		if (!Skiff || Skiff->bDead || Skiff->bEscort || (Skiff->bPlayerControlledVessel && DefenseLevel == 0))
 		{
 			continue;
 		}
@@ -285,7 +359,7 @@ void ARSGCaptainShip::FireFlares()
 	{
 		if (ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Actor))
 		{
-			if (FVector::Dist(Skiff->GetActorLocation(), GetActorLocation()) < Stats.FlareRadius)
+			if (!Skiff->bEscort && FVector::Dist(Skiff->GetActorLocation(), GetActorLocation()) < Stats.FlareRadius)
 			{
 				Skiff->Disrupt(2.4f);
 			}
@@ -353,7 +427,8 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(RSGTurret), true, this);
 		GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, Params);
 		FireShotFx(Hit.bBlockingHit ? FVector(Hit.ImpactPoint) : AimPoint, Hit.bBlockingHit);
-		if (ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Hit.GetActor()))
+		ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Hit.GetActor());
+		if (Skiff && !Skiff->bEscort)
 		{
 			Skiff->ApplyDamage(Stats.TurretDamage);
 			if (Skiff->bDead)
@@ -392,6 +467,8 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 	}
 	if (DefenseLevel > 0)
 	{
+		Suppression = FMath::Max(0.f, Suppression - 0.12f * DeltaSeconds);
+		AutoFireClock += DeltaSeconds * 0.75f * Suppression;
 		// AI merchant crew defends against the player's raid
 		ARSGPirateSkiff* K = NearestSkiff(GetActorLocation(), 10000.f, true);
 		if (K)
@@ -404,7 +481,7 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 				FireShotFx(K->GetActorLocation() + (bHit ? FVector(0, 0, 60) : FVector(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), -40.f)), bHit);
 				if (bHit) K->ApplyDamage(2.5f + 1.5f * DefenseLevel);
 			}
-			DefenseClock -= DeltaSeconds;
+			DefenseClock -= DeltaSeconds * (1.f - Suppression);
 			if (DefenseClock <= 0.f && DefenseLevel >= 2 && FVector::Dist2D(K->GetActorLocation(), GetActorLocation()) < 4500.f)
 			{
 				DefenseClock = 16.f - 2.f * DefenseLevel;
@@ -422,7 +499,7 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 	for (AActor* Actor : Skiffs)
 	{
 		ARSGPirateSkiff* Skiff = Cast<ARSGPirateSkiff>(Actor);
-		if (!Skiff || Skiff->bDead || Skiff->bPlayerControlledVessel)
+		if (!Skiff || Skiff->bDead || Skiff->bPlayerControlledVessel || Skiff->bEscort)
 		{
 			continue;
 		}
@@ -430,9 +507,10 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		Skiff->SlowFactor = (LradLevel > 0 && Dist < 5000.f + 1000.f * LradLevel) ? 1.f - 0.15f * LradLevel : 1.f;
 		if (Skiff->bBoarder)
 		{
-			if (Skiff->bLatched) Threat += 26.f * (1.f - 0.12f * Stats.WireLevel) * DeltaSeconds;
+			if (Skiff->bLatched) Threat += (bPrize ? 12.f : 26.f) * (1.f - 0.12f * Stats.WireLevel) * DeltaSeconds;
 			continue;
 		}
+		if (bPrize) continue;
 		if (Dist < 2800.f)
 		{
 			Threat += 18.f * DeltaSeconds * (Stats.WireLevel > 0 ? 0.7f : 1.f);

@@ -24,6 +24,8 @@ public:
 	UPROPERTY() bool bScreenshotRun = false;
 	bool bDeckTest = false;
 	bool bCareerTest = false;
+	bool bPrizeTest = false;
+	bool bNoSalvage = false;
 	FString ResultNote;
 	bool bConfirmAbandon = false;
 	float CapturedClock = 0.f;
