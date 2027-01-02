@@ -17,7 +17,8 @@ enum class ERSGFlow : uint8
 	Armory,
 	Mission,
 	Paused,
-	Result
+	Result,
+	Captured
 };
 
 USTRUCT(BlueprintType)
@@ -51,6 +52,16 @@ struct FRGCareer
 	UPROPERTY() float HullHp = 220.f;
 	UPROPERTY() float MaxHp = 220.f;
 	UPROPERTY() TMap<FName, int32> Upgrades;
+
+	// Ship capture and comeback
+	UPROPERTY() int32 Tier = 0;
+	UPROPERTY() bool bShipHeld = false;
+	UPROPERTY() int32 RansomDue = 0;
+	UPROPERTY() FString CaptureReason;
+	UPROPERTY() int32 RansomsPaid = 0;
+	UPROPERTY() int32 ShipsLost = 0;
+	UPROPERTY() bool bInLaunch = false;
+	UPROPERTY() int32 ComebackDone = 0;
 };
 
 USTRUCT(BlueprintType)
@@ -114,6 +125,8 @@ struct FRGContract
 	float TargetSpeed = 1100.f;
 	float CaptureTime = 10.f;
 	int32 RansomPayout = 14000;
+	int32 Job = 0; // 0 voyage, 1 courier dash, 2 escort, 3 raider hunt
+	float TimeLimit = 0.f;
 };
 
 namespace RSG
@@ -194,6 +207,18 @@ namespace RSG
 		S.FlareCharges = 2 + Flare * 3;
 		S.FlareCooldown = FMath::Max(3.5f, 7.5f - Flare * 1.2f);
 		S.FlareRadius = 3600.f + Flare * 1200.f;
+		if (Career.bInLaunch)
+		{
+			// borrowed work boat: quick and nimble, but lightly built
+			S = FRGCaptainStats();
+			S.MaxHp = 180.f;
+			S.MaxSpeed = 2400.f;
+			S.TurnRate = 68.f;
+			S.TurretFireRate = 6.5f;
+			S.TurretDamage = 17.f;
+			S.WaterForce = 0.f; S.WaterRange = 0.f; S.WaterCooldown = 5.f;
+			S.FlareCharges = 3; S.FlareCooldown = 6.f; S.FlareRadius = 4500.f;
+		}
 		return S;
 	}
 
@@ -303,6 +328,64 @@ namespace RSG
 			break;
 		}
 		return C;
+	}
+
+	constexpr int32 ComebackJobs = 3;
+	constexpr int32 JobCourier = 1, JobEscort = 2, JobHunt = 3;
+
+	inline FRGContract ComebackJob(int32 Index)
+	{
+		FRGContract C;
+		C.Threat = TEXT("LOW"); C.ThreatLevel = 1; C.SkiffBonus = 400;
+		C.EnemyBulletDamage = 3.f; C.EnemyFireInterval = 1.8f;
+		switch (FMath::Clamp(Index, 0, ComebackJobs - 1))
+		{
+		case 0:
+			C.Id = TEXT("job_courier"); C.Job = JobCourier; C.Name = TEXT("Courier Dash");
+			C.Subtitle = TEXT("Rush urgent cargo through before the deadline. Time to spare pays extra.");
+			C.Distance = 130000.f; C.TimeLimit = 100.f; C.BasePayout = 4000;
+			C.TotalWaves = 3; C.SkiffsPerWave = {2, 2, 2}; C.WaveAts = {0.12f, 0.42f, 0.70f};
+			break;
+		case 1:
+			C.Id = TEXT("job_escort"); C.Job = JobEscort; C.Name = TEXT("Freighter Escort");
+			C.Subtitle = TEXT("Guard someone else's freighter until it reaches port.");
+			C.Distance = 75000.f; C.TargetHp = 500.f; C.TargetSpeed = 1250.f; C.BasePayout = 5500;
+			C.TotalWaves = 3; C.SkiffsPerWave = {2, 3, 3}; C.WaveAts = {0.10f, 0.40f, 0.68f};
+			C.EnemyBulletDamage = 4.f; C.EnemyFireInterval = 1.7f;
+			break;
+		default:
+			C.Id = TEXT("job_hunt"); C.Job = JobHunt; C.Name = TEXT("Raider Hunt");
+			C.Subtitle = TEXT("Clear out a pack of raiders. Sink every boat.");
+			C.Threat = TEXT("MODERATE"); C.BasePayout = 7000;
+			C.TotalWaves = 3; C.SkiffsPerWave = {2, 3, 4}; C.WaveAts = {0.f, 0.f, 0.f};
+			C.EnemyBulletDamage = 3.f; C.EnemyFireInterval = 1.9f;
+			break;
+		}
+		return C;
+	}
+
+	inline int32 UpgradeInvestment(const FRGCareer& Career)
+	{
+		int32 Sum = 0;
+		for (const FRGUpgradeDef& D : CaptainUpgrades())
+			for (int32 L = D.StartLevel; L < UpgradeLevel(Career, D.Id); ++L)
+				if (D.Costs.IsValidIndex(L)) Sum += D.Costs[L];
+		return Sum;
+	}
+
+	// 80% of the contract's pay plus 10% of what the upgrades cost, rising with every ransom paid before.
+	inline int32 RansomFor(const FRGCareer& Career, const FRGContract& Contract)
+	{
+		const float Repeat = 1.f + 0.25f * FMath::Min(Career.RansomsPaid, 4);
+		const float Raw = (Contract.BasePayout * 0.8f + UpgradeInvestment(Career) * 0.1f) * Repeat;
+		return FMath::Max(500, FMath::RoundToInt(Raw / 500.f) * 500);
+	}
+
+	// Half of the purchased levels (rounded up) carry over to the replacement ship.
+	inline int32 SalvagedLevel(const FRGCareer& Career, const FRGUpgradeDef& D)
+	{
+		const int32 Bought = FMath::Max(0, UpgradeLevel(Career, D.Id) - D.StartLevel);
+		return D.StartLevel + (Bought + 1) / 2;
 	}
 
 	inline FString RankTitle(const FRGCareer& Career)

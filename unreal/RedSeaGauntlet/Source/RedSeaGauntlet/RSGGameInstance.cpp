@@ -9,7 +9,8 @@ void URSGGameInstance::Init()
 	Super::Init();
 	Career = RSG::NewCareer(ERSGRole::Captain);
 	bScreenshotRun = FParse::Param(FCommandLine::Get(), TEXT("RSGShot"));
-	bDeckTest = FParse::Param(FCommandLine::Get(), TEXT("RSGDeckTest"));
+	bCareerTest = FParse::Param(FCommandLine::Get(), TEXT("RSGCareerTest"));
+	bDeckTest = bCareerTest || FParse::Param(FCommandLine::Get(), TEXT("RSGDeckTest"));
 	if (UGameplayStatics::DoesSaveGameExist(TEXT("RSG_Auto"), 0))
 	{
 		LoadCareer(0);
@@ -21,6 +22,8 @@ void URSGGameInstance::StartCareer(ERSGRole Role)
 	Career = RSG::NewCareer(Role);
 	ContractIndex = 0;
 	ArmoryCursor = 0;
+	bConfirmAbandon = false;
+	ResultNote.Empty();
 	Flow = ERSGFlow::Armory;
 	StatusLine = Role == ERSGRole::Pirate
 		? TEXT("Pirate career launched out of Bosaso.")
@@ -39,6 +42,7 @@ bool URSGGameInstance::SaveCareer(int32 Slot)
 	{
 		return false;
 	}
+	Career.Tier = ContractIndex;
 	Save->Career = Career;
 	Save->SavedAt = FDateTime::UtcNow().ToIso8601();
 	const FString Name = Slot <= 0 ? TEXT("RSG_Auto") : FString::Printf(TEXT("RSG_Slot%d"), Slot);
@@ -58,7 +62,12 @@ bool URSGGameInstance::LoadCareer(int32 Slot)
 	if (URSGSaveGame* Save = Cast<URSGSaveGame>(UGameplayStatics::LoadGameFromSlot(Name, 0)))
 	{
 		Career = Save->Career;
-		Flow = ERSGFlow::Armory;
+		ContractIndex = FMath::Clamp(Career.Tier, 0, 3);
+		ArmoryCursor = 0;
+		bConfirmAbandon = false;
+		CapturedClock = 0.f;
+		ResultNote.Empty();
+		Flow = Career.bShipHeld ? ERSGFlow::Captured : ERSGFlow::Armory;
 		StatusLine = TEXT("Career loaded.");
 		return true;
 	}
@@ -72,6 +81,7 @@ const TArray<FRGUpgradeDef>& URSGGameInstance::CurrentUpgrades() const
 
 FRGContract URSGGameInstance::CurrentContract() const
 {
+	if (Career.Role == ERSGRole::Captain && Career.bInLaunch) return RSG::ComebackJob(Career.ComebackDone);
 	return Career.Role == ERSGRole::Pirate ? RSG::PirateContract(ContractIndex) : RSG::CaptainContract(ContractIndex);
 }
 
@@ -107,6 +117,11 @@ bool URSGGameInstance::RepairHull()
 
 bool URSGGameInstance::BuyHighlightedUpgrade()
 {
+	if (Career.bInLaunch)
+	{
+		StatusLine = TEXT("Upgrades are locked until you have a ship again.");
+		return false;
+	}
 	const TArray<FRGUpgradeDef>& Defs = CurrentUpgrades();
 	if (!Defs.IsValidIndex(ArmoryCursor))
 	{
@@ -142,6 +157,7 @@ bool URSGGameInstance::BuyHighlightedUpgrade()
 void URSGGameInstance::ApplyMissionResult(bool bWon, float RemainingHp, int32 SkiffsDefeated, const FString& Reason)
 {
 	bVictory = bWon;
+	ResultNote.Empty();
 	const FRGContract Contract = CurrentContract();
 	const float MaxHp = Career.Role == ERSGRole::Pirate ? RSG::ComputePirate(Career).MaxHp : RSG::ComputeCaptain(Career).MaxHp;
 	Career.MaxHp = MaxHp;
@@ -162,17 +178,98 @@ void URSGGameInstance::ApplyMissionResult(bool bWon, float RemainingHp, int32 Sk
 		{
 			Career.ShipsCaptured += 1;
 		}
-		ContractIndex = FMath::Min(ContractIndex + 1, 3);
+		if (Career.bInLaunch)
+		{
+			Career.HullHp = MaxHp;
+			if (++Career.ComebackDone >= RSG::ComebackJobs)
+			{
+				for (const FRGUpgradeDef& D : RSG::CaptainUpgrades()) Career.Upgrades.Add(D.Id, RSG::SalvagedLevel(Career, D));
+				Career.bInLaunch = false;
+				Career.ComebackDone = 0;
+				ContractIndex = FMath::Max(0, ContractIndex - 1);
+				Career.MaxHp = Career.HullHp = RSG::ComputeCaptain(Career).MaxHp;
+				ResultNote = TEXT("You've earned a new ship. Your freighter contracts are open again.");
+			}
+			else ResultNote = FString::Printf(TEXT("Comeback job %d of %d done. Your boat was repaired for free."), Career.ComebackDone, RSG::ComebackJobs);
+		}
+		else ContractIndex = FMath::Min(ContractIndex + 1, 3);
 		ResultText = FString::Printf(TEXT("SUCCESS  %s   +$%d"), *Contract.Name, LastPayout);
 	}
 	else
 	{
 		Career.MissionsFailed += 1;
-		LastPayout = Career.Role == ERSGRole::Pirate ? 2000 : 3500;
+		LastPayout = Career.bInLaunch ? 1000 : (Career.Role == ERSGRole::Pirate ? 2000 : 3500);
 		Career.Cash += LastPayout;
-		Career.HullHp = MaxHp * 0.55f;
+		Career.HullHp = Career.bInLaunch ? MaxHp : MaxHp * 0.55f;
+		if (Career.bInLaunch) ResultNote = TEXT("Your boat was repaired for free. Try the job again.");
 		ResultText = FString::Printf(TEXT("FAILED  %s  (%s)  salvage +$%d"), *Contract.Name, *Reason, LastPayout);
 	}
 	Flow = ERSGFlow::Result;
 	SaveCareer(0);
+}
+
+void URSGGameInstance::CaptureShip(float RemainingHp, const FString& Reason)
+{
+	const FRGContract Contract = CurrentContract();
+	bVictory = false;
+	LastPayout = 0;
+	ResultNote.Empty();
+	Career.MissionsFailed += 1;
+	Career.MaxHp = RSG::ComputeCaptain(Career).MaxHp;
+	Career.HullHp = FMath::Clamp(RemainingHp, 15.f, Career.MaxHp);
+	Career.bShipHeld = true;
+	Career.RansomDue = RSG::RansomFor(Career, Contract);
+	Career.CaptureReason = FString::Printf(TEXT("%s  -  %s"), *Contract.Name, *Reason);
+	bConfirmAbandon = false;
+	CapturedClock = 0.f;
+	Flow = ERSGFlow::Captured;
+	SaveCareer(0);
+	StatusLine.Empty();
+}
+
+bool URSGGameInstance::PayRansom()
+{
+	if (!Career.bShipHeld) return false;
+	bConfirmAbandon = false;
+	if (Career.Cash < Career.RansomDue)
+	{
+		StatusLine = FString::Printf(TEXT("You need $%d more to pay the ransom."), Career.RansomDue - Career.Cash);
+		return false;
+	}
+	Career.Cash -= Career.RansomDue;
+	Career.RansomsPaid += 1;
+	Career.bShipHeld = false;
+	bVictory = false;
+	LastPayout = 0;
+	ResultText = FString::Printf(TEXT("RANSOM PAID  -$%d"), Career.RansomDue);
+	ResultNote = TEXT("Your ship, crew and upgrades are back. The next ransom will cost more.");
+	Career.RansomDue = 0;
+	Flow = ERSGFlow::Result;
+	SaveCareer(0);
+	return true;
+}
+
+bool URSGGameInstance::AbandonShip()
+{
+	if (!Career.bShipHeld) return false;
+	if (!bConfirmAbandon)
+	{
+		bConfirmAbandon = true;
+		StatusLine = TEXT("Press [3] again to give up the ship for good.");
+		return false;
+	}
+	bConfirmAbandon = false;
+	Career.bShipHeld = false;
+	Career.RansomDue = 0;
+	Career.ShipsLost += 1;
+	Career.bInLaunch = true;
+	Career.ComebackDone = 0;
+	Career.MaxHp = Career.HullHp = RSG::ComputeCaptain(Career).MaxHp;
+	bVictory = false;
+	LastPayout = 0;
+	ResultText = TEXT("SHIP LOST");
+	ResultNote = FString::Printf(TEXT("Finish %d jobs in a borrowed boat to earn a new ship."), RSG::ComebackJobs);
+	Flow = ERSGFlow::Result;
+	SaveCareer(0);
+	return true;
 }

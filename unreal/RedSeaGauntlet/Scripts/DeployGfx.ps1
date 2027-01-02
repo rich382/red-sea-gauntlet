@@ -1,4 +1,4 @@
-param([switch]$SkipPrep, [switch]$SkipImport, [switch]$SkipBuild, [switch]$SkipShots, [switch]$Deck)
+param([switch]$SkipPrep, [switch]$SkipImport, [switch]$SkipBuild, [switch]$SkipShots, [switch]$Deck, [switch]$Career)
 $ErrorActionPreference = "Continue"
 $UE = "C:\Program Files\Epic Games\UE_5.8"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -11,6 +11,7 @@ if (-not $SkipBuild) {
     & "$UE\Engine\Build\BatchFiles\Build.bat" RedSeaGauntletEditor Win64 Development -Project="$Project" -WaitMutex 2>&1 | Tee-Object "$Out\build.log"
     if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED"; exit 1 }
 }
+if ($Career) { $SkipPrep = $true; $SkipImport = $true }
 if (-not $SkipPrep) {
     Write-Host "== Prep"
     $PrepArgs = @("$Root\Tools\gfx\prep.py"); if ($Deck) { $PrepArgs += "--deck" }
@@ -30,9 +31,9 @@ if (-not $SkipImport) {
 if (-not $SkipShots) {
     Write-Host "== Screenshots"
     $Shots = Join-Path $Root "Screenshots"
-    $Mode = if ($Deck) { "-RSGDeckTest" } else { "-RSGShot" }
-    Get-ChildItem $Shots -Filter $(if ($Deck) { "1*.png" } else { "0*.png" }) -ErrorAction SilentlyContinue | Remove-Item -Force
-    $Log = if ($Deck) { "$Out\deck.log" } else { "$Out\game.log" }
+    $Mode = if ($Career) { "-RSGCareerTest" } elseif ($Deck) { "-RSGDeckTest" } else { "-RSGShot" }
+    Get-ChildItem $Shots -Filter $(if ($Career) { "2*.png" } elseif ($Deck) { "1*.png" } else { "0*.png" }) -ErrorAction SilentlyContinue | Remove-Item -Force
+    $Log = if ($Career) { "$Out\career.log" } elseif ($Deck) { "$Out\deck.log" } else { "$Out\game.log" }
     Remove-Item $Log -ErrorAction SilentlyContinue
     $A = @("`"$Project`"", "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ForceRes", $Mode, "-nosplash", "-abslog=`"$Log`"")
     $P = Start-Process "$UE\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $A -PassThru

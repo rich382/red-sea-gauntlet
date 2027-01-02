@@ -281,6 +281,7 @@ void ARSGGameMode::LeaveDeck()
 		DeckFade = 0.f;
 		Inst->bVictory = DeckResult == 1;
 		Inst->LastPayout = 0;
+		Inst->ResultNote.Empty();
 		Inst->ResultText = FString::Printf(TEXT("DRILL %s  %s"), DeckResult == 1 ? TEXT("PASSED") : TEXT("FAILED"), *DeckSummary);
 		Inst->Flow = ERSGFlow::Result;
 		SpawnShowcase();
@@ -318,7 +319,7 @@ void ARSGGameMode::LeaveDeck()
 	else
 	{
 		DeckFade = 0.f;
-		Inst->ApplyMissionResult(false, Ship->Health, Ship->SkiffsDefeated, DeckResult == 3 ? TEXT("Crew lost to boarders") : TEXT("Overrun by boarders"));
+		Inst->CaptureShip(Ship->Health, DeckResult == 3 ? TEXT("Crew lost to boarders") : TEXT("Overrun by boarders"));
 	}
 }
 
@@ -575,9 +576,9 @@ void ARSGGameMode::TickDeckTest(float Dt)
 		break;
 	case 7:
 		if (DeckPhase == 2 && DeckFight && !bTestTaken) { bTestTaken = true; DeckFight->Sim.StageEnd(2); }
-		if (Inst->Flow == ERSGFlow::Result)
+		if (Inst->Flow == ERSGFlow::Captured)
 		{
-			DeckCheck(!Inst->bVictory && Inst->Career.MissionsFailed == 1, TEXT("losing on deck fails the mission"));
+			DeckCheck(!Inst->bVictory && Inst->Career.MissionsFailed == 1 && Inst->Career.bShipHeld, TEXT("losing on deck gets the ship captured"));
 			ReturnToArmory();
 			Next(99);
 			return;

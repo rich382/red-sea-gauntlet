@@ -37,6 +37,9 @@ public:
 	int32 DefenseLevel = 0;
 	bool bCanBeBoarded = false;
 	bool bBoarded = false;
+	bool bLaunch = false;
+	bool bEscorted = false;
+	void MakeLaunch();
 	float AutoFireClock = 2.f;
 	float DefenseClock = 12.f;
 

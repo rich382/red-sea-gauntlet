@@ -23,6 +23,10 @@ public:
 	UPROPERTY() int32 LastPayout = 0;
 	UPROPERTY() bool bScreenshotRun = false;
 	bool bDeckTest = false;
+	bool bCareerTest = false;
+	FString ResultNote;
+	bool bConfirmAbandon = false;
+	float CapturedClock = 0.f;
 	int32 DeckBonus = 0;
 
 	void StartCareer(ERSGRole Role);
@@ -33,5 +37,8 @@ public:
 	int32 RepairCost() const;
 	FRGContract CurrentContract() const;
 	const TArray<FRGUpgradeDef>& CurrentUpgrades() const;
+	void CaptureShip(float RemainingHp, const FString& Reason);
+	bool PayRansom();
+	bool AbandonShip();
 	void ApplyMissionResult(bool bWon, float RemainingHp, int32 SkiffsDefeated, const FString& Reason);
 };

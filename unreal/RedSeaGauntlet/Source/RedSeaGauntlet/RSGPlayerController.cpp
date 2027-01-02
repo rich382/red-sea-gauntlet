@@ -59,6 +59,7 @@ void ARSGPlayerController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("Pause"), IE_Pressed, this, &ARSGPlayerController::OnPause).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARSGPlayerController::OnPause).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ARSGPlayerController::OnAbandon).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::Three, IE_Pressed, this, &ARSGPlayerController::OnChoiceThree).bConsumeInput = false;
 	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &ARSGPlayerController::OnDrill).bConsumeInput = false;
 	InputComponent->BindAction(TEXT("SaveGame"), IE_Pressed, this, &ARSGPlayerController::OnSave);
 	InputComponent->BindAction(TEXT("LoadGame"), IE_Pressed, this, &ARSGPlayerController::OnLoad);
@@ -90,8 +91,25 @@ void ARSGPlayerController::OnConfirm()
 	}
 }
 
+void ARSGPlayerController::Choose(int32 Option)
+{
+	URSGGameInstance* GI = Cast<URSGGameInstance>(GetGameInstance());
+	// brief lockout so a key still being pressed from the deck fight can't decide for you
+	if (!GI || GI->Flow != ERSGFlow::Captured || GI->CapturedClock < 1.f) return;
+	if (Option == 1) GI->PayRansom();
+	else if (Option == 3) GI->AbandonShip();
+	else
+	{
+		GI->bConfirmAbandon = false;
+		GI->StatusLine = TEXT("No elite crew is available yet.");
+	}
+}
+
+void ARSGPlayerController::OnChoiceThree() { Choose(3); }
+
 void ARSGPlayerController::OnCaptain()
 {
+	Choose(1);
 	if (URSGGameInstance* GI = Cast<URSGGameInstance>(GetGameInstance()))
 	{
 		if (GI->Flow == ERSGFlow::Title)
@@ -103,6 +121,7 @@ void ARSGPlayerController::OnCaptain()
 
 void ARSGPlayerController::OnPirate()
 {
+	Choose(2);
 	if (URSGGameInstance* GI = Cast<URSGGameInstance>(GetGameInstance()))
 	{
 		if (GI->Flow == ERSGFlow::Title)
@@ -134,7 +153,7 @@ void ARSGPlayerController::OnLoad()
 	{
 		ARSGGameMode* GM = Cast<ARSGGameMode>(GetWorld()->GetAuthGameMode());
 		if (GM && GM->DeckPhase != 0) return;
-		GI->LoadCareer(1);
+		if (GI->LoadCareer(1) && GM) { const FString Msg = GI->StatusLine; GM->ReturnToArmory(); GI->StatusLine = Msg; }
 	}
 }
 

@@ -51,6 +51,11 @@ public:
 	bool bDrill = false;
 	int32 DeckFights = 0;
 
+	// ---- comeback jobs (RSGGameModeCareer.cpp) ----
+	int32 RaidersLeft() const;
+	int32 RaidersTotal() const;
+	float JobProgress() const;
+
 private:
 	URSGGameInstance* GI() const;
 	void SpawnShowcase();
@@ -61,6 +66,12 @@ private:
 	void TickPirateMission(float Dt);
 	void TickScreenshot(float Dt);
 	void ClearMissionActors();
+
+	void SetupJob();
+	void SpawnJobWave(int32 Count);
+	void TickJob(float Dt);
+	void TickCareerTest(float Dt);
+	int32 CareerMark = 0;
 
 	void SpawnBoarder();
 	void BeginBoarding();

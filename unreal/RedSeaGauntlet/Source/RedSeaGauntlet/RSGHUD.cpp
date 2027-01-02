@@ -69,6 +69,14 @@ void ARSGHUD::DrawHUD()
 		return;
 	}
 
+	if (GI->Flow == ERSGFlow::Captured) { DrawCaptured(GI); return; }
+	if ((GI->Flow == ERSGFlow::Armory || GI->Flow == ERSGFlow::Result) && GI->Career.bInLaunch)
+	{
+		DrawComeback(GI);
+		if (GI->Flow == ERSGFlow::Result) DrawResult(GI);
+		return;
+	}
+
 	if (GI->Flow == ERSGFlow::Armory || GI->Flow == ERSGFlow::Result)
 	{
 		DrawPanel(60.f, 50.f, 620.f, H - 100.f);
@@ -92,7 +100,8 @@ void ARSGHUD::DrawHUD()
 			Text(TEXT("[G]  Boarding drill  -  practice defending the deck on foot"), 84.f, H - 124.f, FLinearColor(1.f, 0.8f, 0.45f), Small);
 		Text(TEXT("[Up/Down] select   [B] buy   [R] repair   [Enter] sail   [F5] save"), 84.f, H - 90.f, FLinearColor(0.7f, 0.78f, 0.84f), Small);
 		Text(GI->StatusLine, 84.f, H - 64.f, FLinearColor(0.6f, 0.85f, 1.f), Small);
-		if (GI->Flow == ERSGFlow::Result)
+		if (GI->Flow == ERSGFlow::Result && !GI->ResultNote.IsEmpty()) DrawResult(GI);
+		else if (GI->Flow == ERSGFlow::Result)
 		{
 			DrawPanel(W * 0.5f - 280.f, H * 0.38f, 560.f, 140.f);
 			Text(GI->ResultText, W * 0.5f - 250.f, H * 0.42f, GI->bVictory ? FLinearColor(0.5f, 1.f, 0.6f) : FLinearColor(1.f, 0.45f, 0.4f), Small);
@@ -155,20 +164,60 @@ void ARSGHUD::DrawHUD()
 			}
 		}
 		ARSGCaptainShip* Ship = GM->PlayerShip;
-		DrawPanel(24.f, 24.f, 320.f, 92.f);
-		Text(TEXT("HULL"), 36.f, 32.f, FLinearColor::White, Small);
+		const int32 Job = GM->ActiveContract.Job;
+		DrawPanel(24.f, 24.f, 320.f, Job == RSG::JobEscort ? 128.f : 92.f);
+		Text(Ship->bLaunch ? TEXT("WORK BOAT") : TEXT("HULL"), 36.f, 32.f, FLinearColor::White, Small);
+		if (Job == RSG::JobEscort && GM->TargetShip)
+		{
+			const FLinearColor Ally(0.4f, 0.9f, 0.6f, 0.95f);
+			const float Hp = GM->TargetShip->Health / FMath::Max(1.f, GM->TargetShip->MaxHealth);
+			Marker(GM->TargetShip->GetActorLocation() + FVector(0, 0, 2100), Ally, Hp, FVector::Dist2D(Ship->GetActorLocation(), GM->TargetShip->GetActorLocation()));
+			Text(FString::Printf(TEXT("FREIGHTER  %.0f%%"), Hp * 100.f), 36.f, 104.f, Ally, Small);
+			DrawBar(36.f, 126.f, 220.f, 16.f, Hp, Ally);
+		}
 		DrawBar(36.f, 54.f, 220.f, 16.f, Ship->Health / FMath::Max(1.f, Ship->MaxHealth), FLinearColor(0.35f, 0.8f, 0.6f));
 		Text(FString::Printf(TEXT("%.0f / %.0f    %.0f kn"), Ship->Health, Ship->MaxHealth, FMath::Abs(Ship->Speed) / 51.4f), 36.f, 76.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
 
 		DrawPanel(W * 0.5f - 210.f, 24.f, 420.f, 78.f);
 		const float DistLeft = FMath::Max(0.f, GM->ActiveContract.Distance - Ship->DistanceTravelled) / 100.f;
+		if (Job != 0)
+		{
+			const float Prog = GM->JobProgress();
+			const float Left = GM->ActiveContract.Distance * (1.f - Prog) / 100.f;
+			FString Top, Low;
+			FLinearColor LowCol(1.f, 0.7f, 0.4f);
+			if (Job == RSG::JobCourier)
+			{
+				const int32 Secs = FMath::Max(0, FMath::CeilToInt(GM->ActiveContract.TimeLimit - GM->MissionTime));
+				Top = FString::Printf(TEXT("DELIVERY POINT   %.0f m"), Left);
+				Low = FString::Printf(TEXT("TIME LEFT   %d:%02d"), Secs / 60, Secs % 60);
+				if (Secs <= 15) LowCol = FLinearColor(1.f, 0.3f, 0.25f);
+			}
+			else if (Job == RSG::JobEscort)
+			{
+				Top = FString::Printf(TEXT("FREIGHTER TO PORT   %.0f m"), Left);
+				Low = FString::Printf(TEXT("RAIDERS   %d"), GM->RaidersLeft());
+			}
+			else
+			{
+				Top = FString::Printf(TEXT("RAIDERS SUNK   %d / %d"), Ship->SkiffsDefeated, GM->RaidersTotal());
+				Low = FString::Printf(TEXT("WAVE   %d / %d"), GM->NextWave, GM->ActiveContract.TotalWaves);
+			}
+			Text(Top, W * 0.5f - 190.f, 34.f, FLinearColor::White, Small);
+			Text(Low, W * 0.5f - 190.f, 58.f, LowCol, Small);
+			DrawBar(W * 0.5f + 30.f, 60.f, 160.f, 12.f, Prog, FLinearColor(0.4f, 0.8f, 1.f));
+		}
+		else
+		{
 		Text(FString::Printf(TEXT("DISTANCE TO PORT   %.0f m"), DistLeft), W * 0.5f - 190.f, 34.f, FLinearColor::White, Small);
 		Text(FString::Printf(TEXT("BOARDING THREAT    %.0f%%"), Ship->BoardingThreat), W * 0.5f - 190.f, 58.f, FLinearColor(1.f, 0.7f, 0.4f), Small);
 
 		DrawBar(W * 0.5f + 60.f, 60.f, 130.f, 12.f, Ship->BoardingThreat / 100.f, FLinearColor(1.f, 0.5f, 0.2f));
+		}
 		Text(FString::Printf(TEXT("THROTTLE %.0f%%"), Ship->Throttle * 100.f), 190.f, 76.f, FLinearColor(0.8f, 0.88f, 0.92f), Small);
 		DrawPanel(24.f, H - 96.f, 760.f, 72.f);
-		Text(FString::Printf(TEXT("LMB .50 cal     %s     %s"), *Status(TEXT("Q water cannon"), Ship->WaterCooldown, Ship->Stats.WaterForce > 0.f),
+		if (Ship->bLaunch) Text(FString::Printf(TEXT("LMB bow gun     %s"), Ship->FlaresLeft > 0 ? *Status(*FString::Printf(TEXT("F flares (%d)"), Ship->FlaresLeft), Ship->FlareCooldown, true) : TEXT("F flares (0)")), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
+		else Text(FString::Printf(TEXT("LMB .50 cal     %s     %s"), *Status(TEXT("Q water cannon"), Ship->WaterCooldown, Ship->Stats.WaterForce > 0.f),
 			Ship->FlaresLeft > 0 ? *Status(*FString::Printf(TEXT("F flares (%d)"), Ship->FlaresLeft), Ship->FlareCooldown, true) : TEXT("F flares (0)")), 36.f, H - 86.f, FLinearColor(0.85f, 0.9f, 0.95f), Small);
 		Text(TEXT("W/S throttle   A/D steer   Z/C or middle mouse orbit   X reset view   wheel zoom"), 36.f, H - 58.f, FLinearColor(0.6f, 0.68f, 0.74f), Small);
 	}

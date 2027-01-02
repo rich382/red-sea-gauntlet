@@ -74,7 +74,7 @@ Captain mode: defend the cargo ship to port through distance-paced skiff waves. 
 
 ## Boarding and deck combat
 
-From the second wave of each Captain voyage, one tough boarding skiff (yellow marker) tries to latch onto the hull. Sink it, or knock it loose with the water cannon or flares. If the boarding threat reaches 100%, the fight moves to the deck in first person, once per voyage. Clear every boarder and keep your four crew alive. Each crew member saved adds a bonus when the voyage ends. Losing on deck fails the mission.
+From the second wave of each Captain voyage, one tough boarding skiff (yellow marker) tries to latch onto the hull. Sink it, or knock it loose with the water cannon or flares. If the boarding threat reaches 100%, the fight moves to the deck in first person, once per voyage. Clear every boarder and keep your four crew alive. Each crew member saved adds a bonus when the voyage ends. Losing on deck means the pirates capture your ship (see below).
 
 Security Team upgrades put guards beside you, razor wire cuts the number of boarders, and the Captain's Combat Kit improves your armor and weapons. Press **G** in the armory for a practice drill.
 
@@ -83,6 +83,16 @@ Security Team upgrades put guards beside you, razor wire cuts the number of boar
 - Hold **E** to revive downed crew · **[ / ]** mouse sensitivity · **P** pause (**Backspace** while paused to give up)
 
 Rebuild only the deck assets and run the automated deck test with `.\Scripts\DeployGfx.ps1 -Deck`. Results are in `Saved/GfxBuild/deck.log`.
+
+## Captured ships and the comeback
+
+When pirates capture your freighter, choose what happens next. A sunk hull is still an ordinary failed mission.
+
+- **[1] Pay the ransom.** Costs 80% of the contract's base pay plus 10% of what you spent on upgrades, and 25% more for each ransom paid before (up to double). You keep everything.
+- **[2] Hire an elite crew.** Locked until the playable raid is added.
+- **[3] Abandon the ship** (press twice). You sail three low-paying jobs in a borrowed work boat: a timed courier dash, a freighter escort and a raider hunt. Then you get a new ship with half your purchased upgrade levels, rounded up, one contract tier lower.
+
+Run the automated test for this flow with `.\Scripts\DeployGfx.ps1 -Career`. Results are in `Saved/GfxBuild/career.log`.
 
 Saves live in Unreal save slots (`RSG_Auto`, `RSG_Slot1`).
 

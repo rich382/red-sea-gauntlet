@@ -354,7 +354,7 @@ void ARSGHUD::DrawDeckHUD(ARSGGameMode* GM, bool bPaused)
 		DRect(Canvas, 0, 0, W, H, FLinearColor(0, 0, 0, 0.6f));
 		Txt(TEXT("PAUSED"), CX, CY - 110 * U, 54, CWhite, 0.5f);
 		Txt(TEXT("[P] or [Esc] resume"), CX, CY - 30 * U, 26, CWhite, 0.5f);
-		Txt(F->bDrill ? TEXT("[Backspace] end drill") : TEXT("[Backspace] surrender (fails the mission)"), CX, CY + 8 * U, 24, CGold, 0.5f);
+		Txt(F->bDrill ? TEXT("[Backspace] end drill") : TEXT("[Backspace] surrender the ship"), CX, CY + 8 * U, 24, CGold, 0.5f);
 		Txt(Help1, CX, CY + 80 * U, 20, CDim, 0.5f);
 		Txt(Help2, CX, CY + 110 * U, 20, CDim, 0.5f);
 	}

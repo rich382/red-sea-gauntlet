@@ -5,6 +5,7 @@
 #include "RSGHUD.generated.h"
 
 class ARSGGameMode;
+class URSGGameInstance;
 
 UCLASS()
 class REDSEAGAUNTLET_API ARSGHUD : public AHUD
@@ -19,4 +20,7 @@ private:
 	void DrawPanel(float X, float Y, float W, float H);
 	void DrawDeckHUD(ARSGGameMode* GM, bool bPaused);
 	void DrawDeckOverlay(ARSGGameMode* GM);
+	void DrawCaptured(URSGGameInstance* GI);
+	void DrawComeback(URSGGameInstance* GI);
+	void DrawResult(URSGGameInstance* GI);
 };

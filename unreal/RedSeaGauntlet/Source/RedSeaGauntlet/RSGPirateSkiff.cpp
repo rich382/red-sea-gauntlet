@@ -114,7 +114,9 @@ void ARSGPirateSkiff::FireAtShipFx()
 	const FVector Local = TargetShip->GetActorTransform().InverseTransformPosition(GetActorLocation());
 	const float Side = Local.Y >= 0.f ? 1.f : -1.f;
 	const bool bHit = FMath::FRand() < 0.8f;
-	const FVector Target = TargetShip->HullPoint(FVector(FMath::Clamp((float)Local.X, -2200.f, 2200.f) + FMath::FRandRange(-700.f, 700.f),
+	const FVector Target = TargetShip->bLaunch
+		? TargetShip->HullPoint(FVector(FMath::FRandRange(-300.f, 300.f), Side * (bHit ? 180.f : FMath::FRandRange(400.f, 800.f)), bHit ? 80.f : 0.f))
+		: TargetShip->HullPoint(FVector(FMath::Clamp((float)Local.X, -2200.f, 2200.f) + FMath::FRandRange(-700.f, 700.f),
 		Side * (bHit ? 530.f : FMath::FRandRange(800.f, 1500.f)), bHit ? FMath::FRandRange(80.f, 380.f) : 0.f));
 	AimGun(Target);
 	const FVector Muzzle = BowGun->GetComponentTransform().TransformPosition(FVector(165.f, 0.f, 79.f));

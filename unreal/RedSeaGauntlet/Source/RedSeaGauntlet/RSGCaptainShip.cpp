@@ -60,8 +60,58 @@ void ARSGCaptainShip::BeginPlay()
 	}
 }
 
+// Refit this pawn as the small work boat used after the freighter is lost.
+void ARSGCaptainShip::MakeLaunch()
+{
+	if (bLaunch) return;
+	bLaunch = true;
+	const float K = 1.4f;
+	Collision->SetBoxExtent(FVector(340.f, 150.f, 90.f) * K);
+	HullHalfLength = 330.f * K;
+	HullHalfWidth = 145.f * K;
+	WaveResponse = 0.8f;
+	WaveDamping = 4.5f;
+	bOpenHull = true;
+	Accel = 1100.f;
+	CameraBoom->TargetArmLength = 2100.f;
+	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 360.f));
+	BaseArmLength = 0.f;
+	if (UStaticMesh* Boat = LoadHeroMesh(TEXT("/Game/Gfx/Mesh/SM_Skiff2_F.SM_Skiff2_F")))
+	{
+		HullMesh->SetStaticMesh(Boat);
+		HullMesh->SetRelativeScale3D(FVector(K));
+	}
+	for (UStaticMeshComponent* C : CrewComps) if (C) C->DestroyComponent();
+	CrewComps.Reset();
+	Crew.Reset();
+	WaterCannonMesh->SetVisibility(false);
+	const float Deck = 20.f * K, GunX = 190.f, G = 0.8f;
+	TurretMesh->SetRelativeScale3D(FVector(0.87f * G));
+	TurretMesh->SetRelativeLocation(FVector(GunX, 0.f, Deck + 52.f * G));
+	GunnerIdx = AddCrew(TEXT("SM_GuardGunner"), FVector(GunX, 0.f, Deck), 0.f, false, 180.f, 0.f);
+	if (Crew.IsValidIndex(GunnerIdx)) Crew[GunnerIdx].Comp->SetRelativeScale3D(FVector(G));
+	FirstGuard = AddCrew(TEXT("SM_GuardRifle"), FVector(-150.f, 40.f, Deck), 60.f, true, 150.f, 0.6f, 1.75f);
+	if (Crew.IsValidIndex(FirstGuard)) Crew[FirstGuard].Comp->SetRelativeScale3D(FVector(G));
+}
+
 void ARSGCaptainShip::TickVesselFx(float DeltaSeconds)
 {
+	if (bLaunch)
+	{
+		FxClock += DeltaSeconds;
+		if (FxClock < 0.04f) return;
+		FxClock = 0.f;
+		ARSGFx* BoatFx = ARSGFx::Get(GetWorld());
+		if (!BoatFx) return;
+		if ((bDead || Health < MaxHealth * 0.5f) && FMath::FRand() < 0.3f) BoatFx->Smoke(HullPoint(FVector(-360.f, 0.f, 140.f)), 0.6f, bDead ? 1.f : 0.7f);
+		const float Sp = FMath::Clamp(Speed / 2000.f, 0.f, 1.2f);
+		if (bDead || Sp < 0.2f) return;
+		const FVector Fwd = GetActorForwardVector(), Right = GetActorRightVector();
+		for (int32 Side = -1; Side <= 1; Side += 2)
+			BoatFx->Spray(HullPoint(FVector(200.f, Side * 210.f, 0.f)), Fwd * Speed * 0.55f + Right * (Side * 520.f * Sp) + FVector(0, 0, 150.f * Sp), 0.65f);
+		BoatFx->Spray(HullPoint(FVector(-500.f, 0.f, 0.f)), Fwd * Speed * 0.2f + FVector(0, 0, 160.f * Sp), 0.7f);
+		return;
+	}
 	FxClock += DeltaSeconds;
 	const float Hurt = 1.f - Health / FMath::Max(1.f, MaxHealth);
 	const float Interval = 0.15f;
@@ -95,6 +145,12 @@ void ARSGCaptainShip::TickVesselFx(float DeltaSeconds)
 
 void ARSGCaptainShip::OnVesselDestroyed()
 {
+	if (bLaunch)
+	{
+		TurretMesh->SetVisibility(false);
+		if (ARSGFx* BoatFx = ARSGFx::Get(GetWorld())) BoatFx->Explosion(GetActorLocation() + FVector(0, 0, 150), 1.2f, true);
+		return;
+	}
 	if (ARSGFx* Fx = ARSGFx::Get(GetWorld()))
 	{
 		Fx->Explosion(HullPoint(FVector(-900.f, 150.f, 750.f)), 2.2f);
@@ -128,11 +184,12 @@ void ARSGCaptainShip::FireShotFx(const FVector& Target, bool bForceHit)
 		}
 	}
 	End += FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
-	Fx->Tracer(Muzzle, End, bForceHit, 1.3f);
+	Fx->Tracer(Muzzle, End, bForceHit, bLaunch ? 0.9f : 1.3f);
 }
 
 void ARSGCaptainShip::ConfigureFromCareer(const FRGCareer& Career)
 {
+	if (Career.Role == ERSGRole::Captain && Career.bInLaunch) MakeLaunch();
 	Stats = RSG::ComputeCaptain(Career);
 	MaxHealth = Health = Career.HullHp > 1.f ? Career.HullHp : Stats.MaxHp;
 	MaxHealth = Stats.MaxHp;
@@ -142,6 +199,7 @@ void ARSGCaptainShip::ConfigureFromCareer(const FRGCareer& Career)
 	DamageReduction = Stats.DamageReduction;
 	SecurityLevel = RSG::UpgradeLevel(Career, TEXT("securityTeam"));
 	LradLevel = RSG::UpgradeLevel(Career, TEXT("lrad"));
+	if (bLaunch) { SecurityLevel = 0; LradLevel = 0; }
 }
 
 void ARSGCaptainShip::ConfigureDefense(int32 Threat)
@@ -233,7 +291,7 @@ void ARSGCaptainShip::FireFlares()
 			}
 		}
 	}
-	if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->Flares(HullPoint(FVector(-1900.f, 0.f, 1300.f)), GetActorForwardVector(), GetActorForwardVector() * Speed);
+	if (ARSGFx* Fx = ARSGFx::Get(GetWorld())) Fx->Flares(HullPoint(bLaunch ? FVector(-200.f, 0.f, 250.f) : FVector(-1900.f, 0.f, 1300.f)), GetActorForwardVector(), GetActorForwardVector() * Speed);
 }
 
 void ARSGCaptainShip::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -313,7 +371,7 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		}
 	}
 
-	if (bDead) return;
+	if (bDead || bEscorted) return;
 	AutoFireClock -= DeltaSeconds;
 	if (bPlayerControlledVessel && SecurityLevel > 0 && AutoFireClock <= 0.f)
 	{
@@ -355,6 +413,8 @@ void ARSGCaptainShip::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+
+	if (bLaunch) return; // too small to board
 
 	TArray<AActor*> Skiffs;
 	UGameplayStatics::GetAllActorsOfClass(this, ARSGPirateSkiff::StaticClass(), Skiffs);

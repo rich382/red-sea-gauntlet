@@ -1,4 +1,5 @@
 #include "RSGGameMode.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "RSGGameInstance.h"
 #include "RSGWorldSetup.h"
 #include "RSGOceanActor.h"
@@ -64,8 +65,17 @@ void ARSGGameMode::SpawnShowcase()
 		{
 			PlayerShip->ConfigureFromCareer(GI()->Career);
 		}
+		if (PlayerShip->bLaunch)
+		{
+			// three-quarter view, framed to the right of the job list
+			PlayerShip->CameraBoom->TargetArmLength = 1900.f;
+			PlayerShip->CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+			PlayerShip->CameraBoom->SetRelativeRotation(FRotator(-12.f, -55.f, 0.f));
+			PlayerShip->CameraBoom->SocketOffset = FVector(0.f, -850.f, 0.f);
+		}
 	}
-	for (int32 I = 0; I < 2; ++I)
+	const int32 NumSkiffs = (PlayerShip && PlayerShip->bLaunch) ? 0 : 2;
+	for (int32 I = 0; I < NumSkiffs; ++I)
 	{
 		ARSGPirateSkiff* Skiff = GetWorld()->SpawnActor<ARSGPirateSkiff>(FVector(-1800.f - I * 700.f, 2200.f + I * 400.f, 40.f), FRotator(0.f, -30.f, 0.f), Params);
 		if (Skiff)
@@ -153,7 +163,8 @@ void ARSGGameMode::SpawnCaptainMission()
 	PlayerShip->ConfigureFromCareer(GI()->Career);
 	PlayerShip->bPlayerControlledVessel = true;
 	PlayerShip->Throttle = 0.7f;
-	PlayerShip->bCanBeBoarded = bDeckAssets && !GI()->bScreenshotRun;
+	PlayerShip->bCanBeBoarded = bDeckAssets && !GI()->bScreenshotRun && !PlayerShip->bLaunch;
+	if (ActiveContract.Job != 0) SetupJob();
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->Possess(PlayerShip);
@@ -239,6 +250,7 @@ void ARSGGameMode::TickCaptainMission(float Dt)
 	{
 		return;
 	}
+	if (ActiveContract.Job != 0) { TickJob(Dt); return; }
 	const float Progress = ActiveContract.Distance > 1.f ? PlayerShip->DistanceTravelled / ActiveContract.Distance : 1.f;
 	if (ActiveContract.WaveAts.IsValidIndex(NextWave) && Progress >= ActiveContract.WaveAts[NextWave])
 	{
@@ -253,7 +265,8 @@ void ARSGGameMode::TickCaptainMission(float Dt)
 	}
 	if (PlayerShip->bDead || (!bDeckAssets && PlayerShip->BoardingThreat >= 99.f))
 	{
-		GI()->ApplyMissionResult(false, PlayerShip->Health, PlayerShip->SkiffsDefeated, TEXT("Hull lost"));
+		if (PlayerShip->bDead) GI()->ApplyMissionResult(false, PlayerShip->Health, PlayerShip->SkiffsDefeated, TEXT("Hull lost"));
+		else GI()->CaptureShip(PlayerShip->Health, TEXT("Overrun by boarders"));
 		return;
 	}
 	if (Progress >= 1.f)
@@ -288,7 +301,7 @@ void ARSGGameMode::ReturnToArmory()
 {
 	if (URSGGameInstance* Inst = GI())
 	{
-		Inst->Flow = ERSGFlow::Armory;
+		Inst->Flow = Inst->Career.bShipHeld ? ERSGFlow::Captured : ERSGFlow::Armory;
 	}
 	ClearMissionActors();
 	if (PlayerShip)
@@ -296,6 +309,7 @@ void ARSGGameMode::ReturnToArmory()
 		PlayerShip->Destroy();
 		PlayerShip = nullptr;
 	}
+	bShowcaseSpawned = false;
 	SpawnShowcase();
 }
 
@@ -527,7 +541,9 @@ void ARSGGameMode::Tick(float DeltaSeconds)
 		TickScreenshot(DeltaSeconds);
 		return;
 	}
-	if (Inst->bDeckTest) TickDeckTest(DeltaSeconds);
+	if (Inst->Flow == ERSGFlow::Captured) Inst->CapturedClock += DeltaSeconds;
+	if (Inst->bCareerTest) TickCareerTest(DeltaSeconds);
+	else if (Inst->bDeckTest) TickDeckTest(DeltaSeconds);
 	if (DeckPhase != 0 || DeckFade > 0.f)
 	{
 		if (Inst->Flow == ERSGFlow::Mission) TickDeck(DeltaSeconds);

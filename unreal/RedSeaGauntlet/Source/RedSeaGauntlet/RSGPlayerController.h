@@ -26,5 +26,7 @@ public:
 	void OnRepair();
 	void OnDrill();
 	void OnAbandon();
+	void OnChoiceThree();
+	void Choose(int32 Option);
 	void SetDeckInput(bool bDeck);
 };
